@@ -32,6 +32,9 @@ var _visit_tour_env_id: int = -1
 func _ready() -> void:
 	_living_camera = living_camera_node as LivingCamera
 	if _living_camera == null:
+		if living_camera_node != null and living_camera_node.has_method("teleport_player_to"):
+			set_process(false)
+			return
 		push_warning("VisitNavigator: living_camera_node is not a LivingCamera.")
 		set_process(false)
 		return
@@ -158,7 +161,10 @@ func _step_visit(delta: int) -> void:
 
 	var visit_transform := _get_visit_transform(target_node)
 
-	_living_camera.teleport_player_to(visit_transform)
+	if _living_camera != null:
+		_living_camera.teleport_player_to(visit_transform)
+	elif living_camera_node != null and living_camera_node.has_method("teleport_player_to"):
+		living_camera_node.teleport_player_to(visit_transform)
 
 
 func _ensure_cache(env: LivingEnvironment) -> void:
@@ -189,7 +195,12 @@ func _ensure_cache(env: LivingEnvironment) -> void:
 
 func _get_visit_path(env: LivingEnvironment) -> Array[int]:
 	if env.visit_path.size() > 0:
-		return env.visit_path
+		var valid_ids: Array[int] = []
+		for id in env.visit_path:
+			if id > 0:
+				valid_ids.append(id)
+		if not valid_ids.is_empty():
+			return valid_ids
 
 	var ids: Array[int] = []
 	var seen: Dictionary = {}

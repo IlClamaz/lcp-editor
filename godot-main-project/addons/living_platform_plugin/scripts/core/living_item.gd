@@ -7,7 +7,7 @@ class_name LivingItem
 # ==============================================================================
 const OMEKA_TITLE_MAX_LEN: int = LivingConstants.OMEKA_TITLE_MAX_LEN
 var MEDIA_SAVE_PATH: String = "res://downloaded_living_media"
-var living_video_player_scene = preload("res://addons/living_platform_plugin/scripts/media/video/living_video.tscn")
+var living_video_player_scene = load("res://addons/living_platform_plugin/scripts/media/video/living_video.tscn") if ResourceLoader.exists("res://addons/living_platform_plugin/scripts/media/video/living_video.tscn") else null
 const LIVING_SLIDESHOW_SCENE_PATH := "res://addons/living_platform_plugin/scripts/media/slideshow/living_slideshow.tscn"
 ## Concrete visible medium type, set from Omeka participatory item type when instantiating.
 
@@ -228,15 +228,19 @@ func _fetch_omeka_metadata_async() -> bool:
 func _get_prefetched_meta_for_self() -> Dictionary:
 	if item_id <= 0 or _omeka_tree.is_empty():
 		return {}
-	if not _omeka_tree.has(item_id):
-		return {}
-	var meta = _omeka_tree[item_id]
-	if typeof(meta) != TYPE_DICTIONARY or meta.is_empty():
-		return {}
-	return meta
+	if _omeka_tree.has(item_id):
+		var meta = _omeka_tree[item_id]
+		if typeof(meta) == TYPE_DICTIONARY and not meta.is_empty():
+			return meta
+	var str_id := str(item_id)
+	if _omeka_tree.has(str_id):
+		var meta_s = _omeka_tree[str_id]
+		if typeof(meta_s) == TYPE_DICTIONARY and not meta_s.is_empty():
+			return meta_s
+	return {}
 
 
-# Applies friendly meta from OmekaTreePrefetcher (no Omeka JSON keys here).
+# Applies friendly meta from OmekaTreePrefetcher / LCP Sync (no Omeka JSON keys here).
 func _apply_prefetched_meta(meta: Dictionary) -> void:
 	title = str(meta.get(LivingConstants.OMEKA_META_TITLE, LivingConstants.OMEKA_DEFAULT_ITEM_TITLE))
 	self.name = title.substr(0, OMEKA_TITLE_MAX_LEN)
@@ -249,6 +253,15 @@ func _apply_prefetched_meta(meta: Dictionary) -> void:
 	medium_uri = str(meta.get(LivingConstants.OMEKA_META_MEDIUM_URI, ""))
 	thumbnail_uri = str(meta.get(LivingConstants.OMEKA_META_THUMBNAIL_URI, ""))
 
+	if meta.has("media_path") and str(meta["media_path"]) != "":
+		media_path = str(meta["media_path"])
+		media_filename = media_path.get_file()
+		_must_reinstantiate_medium = true
+	if meta.has("media_type") and str(meta["media_type"]) != "":
+		media_type = str(meta["media_type"])
+	if meta.has("thumbnail_path") and str(meta["thumbnail_path"]) != "":
+		thumbnail_path = str(meta["thumbnail_path"])
+
 	components.clear()
 	for cid in meta.get(LivingConstants.OMEKA_META_COMPONENTS, []):
 		components.append(int(cid))
@@ -260,9 +273,13 @@ func _apply_prefetched_meta(meta: Dictionary) -> void:
 
 
 func _participatory_type_from_tree(component_id: int) -> String:
-	if not _omeka_tree.has(component_id):
+	var meta = {}
+	if _omeka_tree.has(component_id):
+		meta = _omeka_tree[component_id]
+	elif _omeka_tree.has(str(component_id)):
+		meta = _omeka_tree[str(component_id)]
+	else:
 		return ""
-	var meta = _omeka_tree[component_id]
 	if typeof(meta) != TYPE_DICTIONARY:
 		return ""
 	return str(meta.get(LivingConstants.OMEKA_META_PARTICIPATORY_ITEM_TYPE, ""))

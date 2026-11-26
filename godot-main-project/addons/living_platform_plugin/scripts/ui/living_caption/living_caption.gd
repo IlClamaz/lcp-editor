@@ -5,7 +5,7 @@ class_name LivingCaption
 
 const DEFAULT_FONT_DEPTH: float = 0.002
 const DEFAULT_TEXT_COLOR := Color(0.9, 0.9, 0.9)
-const CAPTION_FONT: Font = preload("res://addons/living_platform_plugin/scripts/ui/living_caption/malayalam-mn.ttf")
+var CAPTION_FONT: Font = load("res://addons/living_platform_plugin/scripts/ui/living_caption/malayalam-mn.ttf") if ResourceLoader.exists("res://addons/living_platform_plugin/scripts/ui/living_caption/malayalam-mn.ttf") else null
 
 enum TextFitMode {SCALE, WRAP}
 

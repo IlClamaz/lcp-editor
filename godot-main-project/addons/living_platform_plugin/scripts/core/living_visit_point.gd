@@ -10,7 +10,7 @@ class_name LivingVisitPoint
 const NODE_NAME := "LivingVisitPoint"
 const VISUAL_NODE_NAME := "VisitPointVisual"
 const PIN_NODE_NAME := "pin"
-const PIN_SCENE: PackedScene = preload("res://addons/living_platform_plugin/scenes/pin.glb")
+var PIN_SCENE: PackedScene = load("res://addons/living_platform_plugin/scenes/pin.glb") if ResourceLoader.exists("res://addons/living_platform_plugin/scenes/pin.glb") else null
 
 
 ## Ensure a visit marker exists under `medium` and matches the parent object's pose.
@@ -109,7 +109,6 @@ func _ensure_visual() -> void:
 		root_visual.get_child(0).free()
 
 	if PIN_SCENE == null:
-		push_error("LivingVisitPoint: missing pin scene at res://addons/living_platform_plugin/scenes/pin.glb")
 		return
 
 	pin = PIN_SCENE.instantiate()

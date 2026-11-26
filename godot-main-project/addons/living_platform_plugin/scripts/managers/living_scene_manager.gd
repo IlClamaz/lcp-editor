@@ -93,17 +93,20 @@ func _do_switch(path: String) -> void:
 
 # Load events baked into the scene's LivingEnvironment.omeka_events and print them.
 func _refresh_events_for_current_scene(scene_root: Node) -> void:
-	LivingEventManager.clear_events()
+	var event_mgr: Node = get_node_or_null("/root/LivingEventManager")
+	if event_mgr != null:
+		event_mgr.clear_events()
 
 	if scene_root == null or not (scene_root is LivingEnvironment):
 		return
 
 	var env := scene_root as LivingEnvironment
-	var result := LivingEventManager.load_for_environment(env)
-	if not result.get("ok", false):
-		push_warning("LivingSceneManager: event load failed: %s" % str(result.get("error", "unknown error")))
+	if event_mgr != null:
+		var result: Dictionary = event_mgr.load_for_environment(env)
+		if not result.get("ok", false):
+			push_warning("LivingSceneManager: event load failed: %s" % str(result.get("error", "unknown error")))
 
-	LivingEventManager.notify_environment_changed(env.item_id)
+		event_mgr.notify_environment_changed(env.item_id)
 
 
 ## Get the root of the currently shown scene.

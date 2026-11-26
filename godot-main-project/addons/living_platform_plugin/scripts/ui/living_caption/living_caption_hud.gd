@@ -8,8 +8,8 @@ signal clicked
 
 # The resource to instantiate the background geometry
 # var background_hud = preload("res://addons/living_platform_plugin/scripts/ui/living_caption/001 - Didascalia 20260223_LCC.glb")
-var background_hud = preload("res://addons/living_platform_plugin/scripts/ui/living_caption/CaptionHUDBackground-centered.glb")
-var stargate_hud = preload("res://addons/living_platform_plugin/scripts/ui/living_caption/CaptionHUDStargate.glb")
+var background_hud = load("res://addons/living_platform_plugin/scripts/ui/living_caption/CaptionHUDBackground-centered.glb") if ResourceLoader.exists("res://addons/living_platform_plugin/scripts/ui/living_caption/CaptionHUDBackground-centered.glb") else null
+var stargate_hud = load("res://addons/living_platform_plugin/scripts/ui/living_caption/CaptionHUDStargate.glb") if ResourceLoader.exists("res://addons/living_platform_plugin/scripts/ui/living_caption/CaptionHUDStargate.glb") else null
 
 func _init(use_text_path: bool = true, stargate_hud_bg: bool = false) -> void:
 

@@ -84,7 +84,10 @@ func _process(_delta: float):
 	if _captioned_element == null:
 
 		# Get the Current environment.
-		var current_env := LivingSceneManager.get_current_scene()
+		var current_env: LivingEnvironment = null
+		var sm: Node = Engine.get_main_loop().root.get_node_or_null("/root/LivingSceneManager") if Engine.get_main_loop() else null
+		if sm and sm.has_method("get_current_scene"):
+			current_env = sm.get_current_scene()
 
 		var visitable_target: LivingVisitableObject = null
 
@@ -139,7 +142,9 @@ func _process(_delta: float):
 					var visited_id: int = visitable_target.item_id
 					if visitable_target is LivingTargetObject:
 						visited_id = (visitable_target as LivingTargetObject).get_effective_item_id()
-					LivingEventManager.notify_item_visited(visited_id)
+					var em: Node = Engine.get_main_loop().root.get_node_or_null("/root/LivingEventManager") if Engine.get_main_loop() else null
+					if em and em.has_method("notify_item_visited"):
+						em.notify_item_visited(visited_id)
 
 	else:
 		# A caption is already visible

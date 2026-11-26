@@ -41,7 +41,7 @@ var _collision_enabled: bool = false
 @export_tool_button("Switch to environment") var switch_btn = switch_to_target_environment
 @export_tool_button("Update Stargate Visual") var update_visual_btn = update_stargate_visual
 
-var stargate_subscene = preload("res://addons/living_platform_plugin/scripts/media/stargate/living_stargate_content.tscn")
+var stargate_subscene = load("res://addons/living_platform_plugin/scripts/media/stargate/living_stargate_content.tscn") if ResourceLoader.exists("res://addons/living_platform_plugin/scripts/media/stargate/living_stargate_content.tscn") else null
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
@@ -305,11 +305,17 @@ func _on_body_entered_area(n: Node3D):
 
 	# prepare a function that will move the camera out of the stargate after the fading is done
 	var post_fade_func = func():
-		LivingEventManager.notify_stargate_collided(get_parent().item_id)
+		var em = get_node_or_null("/root/LivingEventManager")
+		if em and em.has_method("notify_stargate_collided"):
+			em.notify_stargate_collided(get_parent().item_id)
 		camera.global_position = new_camera_position
 
 	# Play the sound that is starting the teleport process
-	LivingSceneManager.get_current_scene().play_sound(LivingConstants.AUDIO_STARGATE_ACTIVATED)
+	var sm = get_node_or_null("/root/LivingSceneManager")
+	if sm and sm.has_method("get_current_scene"):
+		var cur_sc = sm.get_current_scene()
+		if cur_sc:
+			cur_sc.play_sound(LivingConstants.AUDIO_STARGATE_ACTIVATED)
 
 	# Fade to black, teleport while covered, then fade back in.
 	camera.fade_out(LivingCamera.FADE_COLOR, post_fade_func)
@@ -344,7 +350,9 @@ func _update_collision_state() -> void:
 
 
 func switch_to_target_environment() -> void:
-	if use_scene_path:
-		LivingSceneManager.go_to_scene(target_scene_path)
-	else:
-		LivingSceneManager.go_to_scene(target_environment_id)
+	var sm = get_node_or_null("/root/LivingSceneManager")
+	if sm and sm.has_method("go_to_scene"):
+		if use_scene_path:
+			sm.go_to_scene(target_scene_path)
+		else:
+			sm.go_to_scene(target_environment_id)

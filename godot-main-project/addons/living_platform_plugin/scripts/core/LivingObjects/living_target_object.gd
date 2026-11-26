@@ -102,8 +102,8 @@ const DEFAULT_BORDER_W = 3.0
 ## Default border depth (Z) when the AABB is not available.
 const DEFAULT_BORDER_D = 3.0
 const BORDER_NODE_NAME := "TargetBorder"
-const BORDER_FONT: Font = preload("res://addons/living_platform_plugin/scripts/ui/living_caption/Glaser Stencil D Regular.ttf")
-const CHALK_SHADER: Shader = preload("res://addons/living_platform_plugin/scripts/core/LivingObjects/target_chalk.gdshader")
+var BORDER_FONT: Font = load("res://addons/living_platform_plugin/scripts/ui/living_caption/Glaser Stencil D Regular.ttf") if ResourceLoader.exists("res://addons/living_platform_plugin/scripts/ui/living_caption/Glaser Stencil D Regular.ttf") else null
+var CHALK_SHADER: Shader = load("res://addons/living_platform_plugin/scripts/core/LivingObjects/target_chalk.gdshader") if ResourceLoader.exists("res://addons/living_platform_plugin/scripts/core/LivingObjects/target_chalk.gdshader") else null
 ## Label inset from the inner south border, as a fraction of glyph height.
 const _LABEL_EDGE_INSET_FRAC := 0.35
 const _LABEL_EDGE_INSET_MIN := 0.1

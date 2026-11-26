@@ -24,8 +24,10 @@ func load_for_environment(env: LivingEnvironment) -> Dictionary:
 
 	if events.is_empty():
 		push_warning(
-			"LivingEventManager: no events on scene for environment id %d — "
-			+ "run Restore Saved Components in the editor and save the scene."
+			(
+				"LivingEventManager: no events on scene for environment id %d — "
+				+ "run Restore Saved Components in the editor and save the scene."
+			)
 			% env_id
 		)
 	else:
@@ -41,7 +43,9 @@ func load_for_environment(env: LivingEnvironment) -> Dictionary:
 #
 
 func notify_conditions_check():
-	_check_all_events(LivingEvent.TriggerType.CONDITION_CHECK, LivingSceneManager.get_current_scene().item_id)
+	var scene_mgr: Node = get_node_or_null("/root/LivingSceneManager")
+	var item_id: int = scene_mgr.get_current_scene().item_id if scene_mgr and scene_mgr.get_current_scene() else 0
+	_check_all_events(LivingEvent.TriggerType.CONDITION_CHECK, item_id)
 
 
 func notify_stargate_collided(stargate_id: int):

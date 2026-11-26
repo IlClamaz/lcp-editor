@@ -94,11 +94,11 @@ func rebuild_environment():
 	build_finished.connect(_on_rebuild_guard_finished, CONNECT_ONE_SHOT)
 
 	# =======================================================
-	# FASE 0: Prefetch albero Omeka (tipi noti prima dello spawn)
+	# FASE 0: LCP Sync (Python Worker - Download & Manifest)
 	# =======================================================
-	print("LivingEnvironment: Avvio FASE 0 (Prefetch albero Omeka)...")
-	var prefetch_ok := await _prefetch_omeka_tree()
-	if not prefetch_ok:
+	print("LivingEnvironment: Avvio FASE 0 (LCP Sync via Python)...")
+	var sync_ok := await _run_lcp_sync_worker()
+	if not sync_ok:
 		_rebuild_in_progress = false
 		if build_finished.is_connected(_on_rebuild_guard_finished):
 			build_finished.disconnect(_on_rebuild_guard_finished)
@@ -106,15 +106,16 @@ func rebuild_environment():
 		return
 
 	# =======================================================
-	# FASE 1: Fetch e Download
+	# FASE 1: Ricostruzione Gerarchia Nodi (Senza chiamate HTTP)
 	# =======================================================
 	self.auto_fetch_metadata = true
 	self.auto_instantiate_children = true
-	self.auto_download_medium = true
+	self.auto_download_medium = false
 	self.auto_instantiate_medium = false
 	self.auto_recurse_children = true
+	self._omeka_tree = _omeka_tree
 	
-	print("LivingEnvironment: Avvio FASE 1 (Fetch e Download)...")
+	print("LivingEnvironment: Avvio FASE 1 (Ricostruzione gerarchia da metadati offline)...")
 	self.fetch_omeka_info()
 
 	var all_finished = false
@@ -137,11 +138,8 @@ func rebuild_environment():
 		if tracked_count > 0 and finished_count == tracked_count:
 			all_finished = true
 
-	if Engine.is_editor_hint():
-		await _get_events()
-
 	# =======================================================
-	# FASE 1.5: ATTESA IMPORTAZIONE
+	# FASE 1.5: ATTESA IMPORTAZIONE FILE DA PARTE DI GODOT
 	# =======================================================
 	print("LivingEnvironment: Download conclusi. Calcolo dei file da importare...")
 	if Engine.is_editor_hint():
@@ -177,7 +175,7 @@ func rebuild_environment():
 
 			# Se c'è almeno un file da importare, ci mettiamo in attesa blindata
 			if pending_files.size() > 0:
-				import_progress.emit("Verifying resources...")
+				import_progress.emit("Verifying resources (%d files)..." % pending_files.size())
 				print("LivingEnvironment: In attesa dell'importazione fisica di %d file..." % pending_files.size())
 				
 				# Svegliamo l'Editor
@@ -225,7 +223,182 @@ func _on_rebuild_guard_finished(_success: bool) -> void:
 	_rebuild_in_progress = false
 
 
-# Fase 0: download full Omeka tree into _omeka_tree (friendly meta only).
+# Esegue il sync worker Python esterno (lcp_sync.py) che scarica tutti i media e genera lcp_manifest.json
+func _run_lcp_sync_worker() -> bool:
+	if item_id <= 0:
+		push_error("LivingEnvironment: LCP Sync fallito — invalid item_id.")
+		return false
+
+	var base_url := str(OMEKA_BASE_URL).strip_edges().trim_suffix("/")
+	if not base_url.begins_with("http://") and not base_url.begins_with("https://"):
+		base_url = "https://" + base_url
+	if base_url == "https://":
+		push_error("LivingEnvironment: LCP Sync fallito — OMEKA_BASE_URL è vuoto.")
+		return false
+
+	var script_path := ProjectSettings.globalize_path("res://addons/living_platform_plugin/tools/lcp_sync.py")
+	if not FileAccess.file_exists(script_path):
+		script_path = ProjectSettings.globalize_path("res://tools/lcp_sync.py")
+		if not FileAccess.file_exists(script_path):
+			push_error("LivingEnvironment: lcp_sync.py non trovato a: %s" % script_path)
+			return false
+
+	var dest_dir := ProjectSettings.globalize_path("res://downloaded_living_media")
+	if not DirAccess.dir_exists_absolute(dest_dir):
+		DirAccess.make_dir_recursive_absolute(dest_dir)
+
+	import_progress.emit("Avvio LCP Sync Worker...")
+	print("LivingEnvironment: Avvio lcp_sync.py per item %d su %s..." % [item_id, base_url])
+
+	var python_bin := _find_python_executable()
+	if python_bin == "":
+		push_error("LivingEnvironment: Eseguibile Python (python/py) non trovato nel PATH di sistema.")
+		return false
+
+	var args: PackedStringArray = [
+		script_path,
+		"--url", base_url,
+		"--id", str(item_id),
+		"--profile", "engine",
+		"--dest", dest_dir
+	]
+	if nextsave_pwd != "":
+		args.append("--password")
+		args.append(nextsave_pwd)
+
+	var thread_data := {
+		"bin": python_bin,
+		"args": args,
+		"output": [],
+		"exit_code": -1,
+		"done": false
+	}
+	var sync_thread := Thread.new()
+	sync_thread.start(func():
+		var thread_out: Array = []
+		var code: int = OS.execute(thread_data.bin, thread_data.args, thread_out, true)
+		thread_data.exit_code = code
+		thread_data.output = thread_out
+		thread_data.done = true
+	)
+
+	while not thread_data.done:
+		import_progress.emit("Sincronizzazione risorse via Python worker...")
+		await get_tree().create_timer(0.2).timeout
+
+	sync_thread.wait_to_finish()
+	var exit_code: int = thread_data.exit_code
+	var output: Array = thread_data.output
+
+	for line in output:
+		var line_str := str(line).strip_edges()
+		if line_str != "":
+			print("[lcp_sync] %s" % line_str)
+
+	if exit_code != 0:
+		var err_msg := "Python worker terminato con codice %d:\n%s" % [exit_code, "\n".join(output)]
+		push_error("LivingEnvironment: %s" % err_msg)
+		return false
+
+	# Carichiamo il manifest generato
+	var manifest_path := "res://downloaded_living_media/lcp_manifest.json"
+	if not FileAccess.file_exists(manifest_path):
+		push_error("LivingEnvironment: %s non trovato dopo l'esecuzione di lcp_sync." % manifest_path)
+		return false
+
+	var manifest_file := FileAccess.open(manifest_path, FileAccess.READ)
+	if manifest_file == null:
+		push_error("LivingEnvironment: Impossibile leggere %s" % manifest_path)
+		return false
+
+	var json_str := manifest_file.get_as_text()
+	manifest_file.close()
+
+	var json_parser := JSON.new()
+	if json_parser.parse(json_str) != OK:
+		push_error("LivingEnvironment: Errore parsing JSON di %s: %s" % [manifest_path, json_parser.get_error_message()])
+		return false
+
+	var manifest = json_parser.data
+	if typeof(manifest) != TYPE_DICTIONARY:
+		push_error("LivingEnvironment: Formato manifest non valido (atteso dizionario).")
+		return false
+
+	# Popoliamo _omeka_tree
+	_omeka_tree.clear()
+	var items_dict: Dictionary = manifest.get("items", {})
+	for k in items_dict.keys():
+		var meta_val = items_dict[k]
+		if typeof(meta_val) == TYPE_DICTIONARY:
+			var int_id := int(k)
+			if int_id > 0:
+				_omeka_tree[int_id] = meta_val
+			_omeka_tree[str(k)] = meta_val
+
+	# Se la radice ha metadati ma non è in _omeka_tree con int_id
+	if not _omeka_tree.has(item_id) and items_dict.has(str(item_id)):
+		_omeka_tree[item_id] = items_dict[str(item_id)]
+
+	# Popoliamo omeka_events
+	omeka_events.clear()
+	var raw_events = manifest.get("events", [])
+	if typeof(raw_events) == TYPE_ARRAY:
+		for ev_data in raw_events:
+			if typeof(ev_data) == TYPE_DICTIONARY:
+				omeka_events.append(_parse_manifest_event(ev_data))
+		if not omeka_events.is_empty():
+			_omeka_event_service.print_events_to_console(omeka_events, item_id, title)
+			notify_property_list_changed()
+
+	print("LivingEnvironment: LCP Sync completato con successo — %d items, %d eventi." % [_omeka_tree.size(), omeka_events.size()])
+	return true
+
+
+func _find_python_executable() -> String:
+	for cand in ["python", "py", "python3"]:
+		var test_out: Array = []
+		var code := OS.execute(cand, ["--version"], test_out, false)
+		if code == 0:
+			return cand
+	return ""
+
+
+func _parse_manifest_event(dict: Dictionary) -> LivingEvent:
+	var event := LivingEvent.new()
+	event.id = int(dict.get("id", 0))
+	event.title = str(dict.get("title", "")).strip_edges()
+	event.environment_id = int(dict.get("environment_id", item_id))
+	
+	var trigger_key := str(dict.get("trigger_type", "")).strip_edges().to_upper().replace(" ", "_").replace("-", "_")
+	if trigger_key in LivingEvent.TriggerType:
+		event.trigger_type = LivingEvent.TriggerType[trigger_key]
+	else:
+		event.trigger_type = LivingEvent.TriggerType.CONDITION_CHECK
+		
+	event.triggering_item_id = int(dict.get("triggering_item_id", 0))
+	
+	event.preconditions.clear()
+	for p in dict.get("preconditions", []):
+		event.preconditions.append(str(p).strip_edges())
+		
+	var action_key := str(dict.get("action", "")).strip_edges().to_upper().replace(" ", "_").replace("-", "_")
+	if action_key in LivingEvent.ActionType:
+		event.action = LivingEvent.ActionType[action_key]
+	else:
+		event.action = LivingEvent.ActionType.ACTIVATE_TRIGGER
+		
+	event.action_params.clear()
+	for param in dict.get("action_params", []):
+		event.action_params.append(int(param))
+		
+	event.effects.clear()
+	for eff in dict.get("effects", []):
+		event.effects.append(str(eff).strip_edges())
+		
+	return event
+
+
+# Fase 0 Legacy (fallback): download full Omeka tree into _omeka_tree
 func _prefetch_omeka_tree() -> bool:
 	if item_id <= 0:
 		push_error("LivingEnvironment: prefetch failed — invalid item_id.")

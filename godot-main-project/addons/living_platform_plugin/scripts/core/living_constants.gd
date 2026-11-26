@@ -136,10 +136,10 @@ const LIVING_CROWD_COLLISION_LAYER_INDEX = 6
 #
 # AUDIO SAMPLES
 #
-const AUDIO_STARGATE_ACTIVATED = preload("res://addons/living_platform_plugin/audio/stargate.ogg") as AudioStreamOggVorbis
-const AUDIO_SHORT_TEXT_IN = preload("res://addons/living_platform_plugin/audio/short_in.ogg") as AudioStreamOggVorbis
-const AUDIO_SHORT_TEXT_OUT = preload("res://addons/living_platform_plugin/audio/short_out.ogg") as AudioStreamOggVorbis
-const AUDIO_LONG_TEXT_IN = preload("res://addons/living_platform_plugin/audio/long_text_in.ogg") as AudioStreamOggVorbis
-const AUDIO_LONG_TEXT_OUT = preload("res://addons/living_platform_plugin/audio/long_text_out.ogg") as AudioStreamOggVorbis
-const AUDIO_SUCCESS = preload("res://addons/living_platform_plugin/audio/success.ogg") as AudioStreamOggVorbis
-const AUDIO_FAILURE = preload("res://addons/living_platform_plugin/audio/failure.ogg") as AudioStreamOggVorbis
+static var AUDIO_STARGATE_ACTIVATED: AudioStreamOggVorbis = load("res://addons/living_platform_plugin/audio/stargate.ogg") if ResourceLoader.exists("res://addons/living_platform_plugin/audio/stargate.ogg") else null
+static var AUDIO_SHORT_TEXT_IN: AudioStreamOggVorbis = load("res://addons/living_platform_plugin/audio/short_in.ogg") if ResourceLoader.exists("res://addons/living_platform_plugin/audio/short_in.ogg") else null
+static var AUDIO_SHORT_TEXT_OUT: AudioStreamOggVorbis = load("res://addons/living_platform_plugin/audio/short_out.ogg") if ResourceLoader.exists("res://addons/living_platform_plugin/audio/short_out.ogg") else null
+static var AUDIO_LONG_TEXT_IN: AudioStreamOggVorbis = load("res://addons/living_platform_plugin/audio/long_text_in.ogg") if ResourceLoader.exists("res://addons/living_platform_plugin/audio/long_text_in.ogg") else null
+static var AUDIO_LONG_TEXT_OUT: AudioStreamOggVorbis = load("res://addons/living_platform_plugin/audio/long_text_out.ogg") if ResourceLoader.exists("res://addons/living_platform_plugin/audio/long_text_out.ogg") else null
+static var AUDIO_SUCCESS: AudioStreamOggVorbis = load("res://addons/living_platform_plugin/audio/success.ogg") if ResourceLoader.exists("res://addons/living_platform_plugin/audio/success.ogg") else null
+static var AUDIO_FAILURE: AudioStreamOggVorbis = load("res://addons/living_platform_plugin/audio/failure.ogg") if ResourceLoader.exists("res://addons/living_platform_plugin/audio/failure.ogg") else null
