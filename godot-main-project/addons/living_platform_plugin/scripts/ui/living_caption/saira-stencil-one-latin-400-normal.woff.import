@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://f01bnoyrge1f"
-path="res://.godot/imported/Glaser Stencil D Regular.ttf-4261cf9f87d6a0206f5366135ea14220.fontdata"
+uid="uid://bmlthap42ifwv"
+path="res://.godot/imported/saira-stencil-one-latin-400-normal.woff-f52c752a13c73c94db55f31428b98d7c.fontdata"
 
 [deps]
 
-source_file="res://addons/living_platform_plugin/scripts/ui/living_caption/Glaser Stencil D Regular.ttf"
-dest_files=["res://.godot/imported/Glaser Stencil D Regular.ttf-4261cf9f87d6a0206f5366135ea14220.fontdata"]
+source_file="res://addons/living_platform_plugin/scripts/ui/living_caption/saira-stencil-one-latin-400-normal.woff"
+dest_files=["res://.godot/imported/saira-stencil-one-latin-400-normal.woff-f52c752a13c73c94db55f31428b98d7c.fontdata"]
 
 [params]
 
@@ -22,7 +22,7 @@ msdf_size=48
 allow_system_fallback=true
 force_autohinter=false
 modulate_color_glyphs=false
-hinting=1
+hinting=3
 subpixel_positioning=4
 keep_rounding_remainders=true
 oversampling=0.0

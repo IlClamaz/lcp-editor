@@ -90,33 +90,85 @@ def get_media_type(filename):
     }
     return types.get(ext, "application/octet-stream")
 
-def sanitize_and_extract_zip(zip_path, extract_dir):
+def sanitize_and_extract_zip(zip_path, extract_dir, res_extract_dir=""):
     try:
+        extract_root = os.path.abspath(extract_dir)
+        res_base = res_extract_dir.rstrip("/")
         with zipfile.ZipFile(zip_path, 'r') as z:
-            for member in z.infolist():
-                target_path = os.path.abspath(os.path.join(extract_dir, member.filename))
-                if not target_path.startswith(os.path.abspath(extract_dir)):
+            members = z.infolist()
+            deps = []
+            if res_base:
+                for m in members:
+                    if not m.is_dir():
+                        dep = m.filename.replace("\\", "/").lstrip("./")
+                        if dep:
+                            deps.append(dep)
+                deps.sort(key=len, reverse=True)
+
+            total = len(members)
+            print(f"  [ZIP] Extracting {total} entries from {os.path.basename(zip_path)}...", flush=True)
+            last_report = time.monotonic()
+            for idx, member in enumerate(members, 1):
+                if member.is_dir():
                     continue
-                z.extract(member, extract_dir)
-                
-                # Strip uid="uid://..." from scene/material files to avoid Godot UID collision errors
+                target_path = os.path.abspath(os.path.join(extract_root, member.filename))
+                if os.path.commonpath([extract_root, target_path]) != extract_root:
+                    continue
+
+                os.makedirs(os.path.dirname(target_path), exist_ok=True)
+                raw_data = z.read(member.filename)
+
+                # Rewrite uid="uid://..." and internal res:// dependency paths in scene/material files
                 if target_path.endswith((".tscn", ".tres", ".material")):
-                    try:
-                        with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
-                            content = f.read()
-                        new_content = re.sub(r'\s+uid="uid://[^"]*"', '', content)
-                        if new_content != content:
-                            with open(target_path, "w", encoding="utf-8") as f:
-                                f.write(new_content)
-                    except Exception:
-                        pass
-        print(f"  [ZIP] Extracted package to {extract_dir}")
+                    content = raw_data.decode("utf-8", errors="ignore")
+                    new_content = re.sub(r'\s+uid="uid://[^"]*"', '', content)
+                    if res_base:
+                        for dep in deps:
+                            orig_ref = f"res://{dep}"
+                            if orig_ref in new_content:
+                                new_content = new_content.replace(orig_ref, f"{res_base}/{dep}")
+                    raw_data = new_content.encode("utf-8")
+
+                # Only overwrite on disk if missing or content changed (preserves Godot .import cache for unchanged assets)
+                needs_write = True
+                if os.path.exists(target_path) and os.path.getsize(target_path) == len(raw_data):
+                    with open(target_path, "rb") as existing_f:
+                        if existing_f.read() == raw_data:
+                            needs_write = False
+
+                if needs_write:
+                    with open(target_path, "wb") as out_f:
+                        out_f.write(raw_data)
+                    import_meta = target_path + ".import"
+                    if os.path.exists(import_meta):
+                        try:
+                            os.remove(import_meta)
+                        except OSError:
+                            pass
+
+                now = time.monotonic()
+                if now - last_report >= 1.0 or idx == total:
+                    pct = (idx / total * 100.0) if total > 0 else 100.0
+                    print(f"  [ZIP] Extracting {os.path.basename(zip_path)}: {pct:.0f}% ({idx}/{total})", flush=True)
+                    last_report = now
+
+        marker_path = os.path.join(extract_root, ".lcp_zip_extracted.json")
+        zip_stat = os.stat(zip_path)
+        with open(marker_path, "w", encoding="utf-8") as mf:
+            json.dump({
+                "zip_file": os.path.basename(zip_path),
+                "zip_size": zip_stat.st_size,
+                "zip_mtime": zip_stat.st_mtime,
+                "rewritten": True,
+            }, mf)
+        print(f"  [ZIP] Extracted package to {extract_dir}", flush=True)
     except Exception as e:
-        print(f"  [ZIP ERROR] Failed to extract {zip_path}: {e}", file=sys.stderr)
+        print(f"  [ZIP ERROR] Failed to extract {zip_path}: {e}", file=sys.stderr, flush=True)
 
 def download_file(url, dest_path, password=""):
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
     target_url, headers = resolve_webdav_url_and_auth(url, password)
+    filename = os.path.basename(dest_path)
     
     # Cache verification: check HEAD request if local file already exists
     if os.path.exists(dest_path) and os.path.getsize(dest_path) > 0:
@@ -125,23 +177,73 @@ def download_file(url, dest_path, password=""):
             with urllib.request.urlopen(head_req, timeout=10) as head_resp:
                 remote_size = int(head_resp.headers.get("Content-Length", -1))
                 if remote_size > 0 and os.path.getsize(dest_path) == remote_size:
-                    print(f"  [Cache hit] {os.path.basename(dest_path)} up to date ({remote_size} bytes).")
-                    return True
+                    print(f"  [Cache hit] {filename} up to date ({remote_size} bytes).", flush=True)
+                    return "cached"
         except Exception:
             # If HEAD is rejected or fails, retain existing valid local file
-            print(f"  [Cache hit] Retaining existing local file {os.path.basename(dest_path)}.")
-            return True
+            print(f"  [Cache hit] Retaining existing local file {filename}.", flush=True)
+            return "cached"
 
+    part_path = dest_path + ".part"
     req = urllib.request.Request(target_url, headers=headers)
     with urllib.request.urlopen(req, timeout=120) as resp:
-        with open(dest_path, "wb") as f:
+        content_type = (resp.headers.get("Content-Type") or "").lower()
+        cl_header = resp.headers.get("Content-Length")
+        total_size = int(cl_header) if cl_header and cl_header.isdigit() else -1
+
+        downloaded = 0
+        start_time = time.monotonic()
+        last_report = start_time
+        last_pct = -1
+
+        with open(part_path, "wb") as f:
             chunk_size = 64 * 1024
             while True:
                 chunk = resp.read(chunk_size)
                 if not chunk:
                     break
                 f.write(chunk)
-    return True
+                downloaded += len(chunk)
+
+                now = time.monotonic()
+                elapsed = max(now - start_time, 0.001)
+                speed_mb = (downloaded / (1024 * 1024)) / elapsed
+                dl_mb = downloaded / (1024 * 1024)
+
+                if total_size > 0:
+                    pct = int((downloaded * 100) / total_size)
+                    if (now - last_report >= 1.0) or (pct >= last_pct + 5 and now - last_report >= 0.25):
+                        tot_mb = total_size / (1024 * 1024)
+                        print(f"  [Download] {filename}: {pct}% ({dl_mb:.1f} / {tot_mb:.1f} MB) @ {speed_mb:.2f} MB/s", flush=True)
+                        last_report = now
+                        last_pct = pct
+                else:
+                    if now - last_report >= 1.0:
+                        print(f"  [Download] {filename}: {dl_mb:.1f} MB @ {speed_mb:.2f} MB/s", flush=True)
+                        last_report = now
+
+        if downloaded == 0 and content_type.startswith("text/html"):
+            try:
+                os.remove(part_path)
+            except OSError:
+                pass
+            print(f"  [Skip] {filename}: remote endpoint returned empty HTML folder share.", flush=True)
+            return "skipped"
+
+        if total_size > 0 and downloaded != total_size:
+            raise IOError(f"Incomplete download for {filename}: got {downloaded} of {total_size} bytes")
+
+        if downloaded > 0:
+            elapsed = max(time.monotonic() - start_time, 0.001)
+            speed_mb = (downloaded / (1024 * 1024)) / elapsed
+            dl_mb = downloaded / (1024 * 1024)
+            if total_size > 0:
+                print(f"  [Download] {filename}: 100% ({dl_mb:.1f} / {dl_mb:.1f} MB) @ {speed_mb:.2f} MB/s", flush=True)
+            else:
+                print(f"  [Download] {filename}: done ({dl_mb:.1f} MB) @ {speed_mb:.2f} MB/s", flush=True)
+
+        os.replace(part_path, dest_path)
+    return "downloaded"
 
 def collect_items(node, items_map=None):
     """Recursively walks the nested JSON-LD structure to collect all items."""
@@ -250,6 +352,10 @@ def normalize_item_meta(item, item_id, local_media_path, media_type, local_thumb
     }
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(line_buffering=True)
     args = parse_args()
     base_url = args.url.strip().rstrip("/")
     if not base_url.startswith("http://") and not base_url.startswith("https://"):
@@ -319,21 +425,36 @@ def main():
             if isinstance(title, list) and len(title) > 0:
                 title = title[0]
 
-            print(f"[{download_count + 1}/{total_items}] Checking media for #{item_id} '{title}' -> {filename}...")
+            print(f"[{download_count + 1}/{total_items}] Checking media for #{item_id} '{title}' -> {filename}...", flush=True)
             try:
-                download_file(media_uri, target_file, args.password)
-                local_media_res = f"res://downloaded_living_media/{item_id}/{filename}"
-                media_type = get_media_type(filename)
-                download_count += 1
+                dl_status = download_file(media_uri, target_file, args.password)
+                if dl_status in ("cached", "downloaded"):
+                    local_media_res = f"res://downloaded_living_media/{item_id}/{filename}"
+                    media_type = get_media_type(filename)
+                    download_count += 1
 
-                # If zip, extract package if not already extracted
-                if filename.lower().endswith(".zip"):
-                    entry_scene = os.path.join(item_folder, "LivingEnvironmentTemplate.tscn")
-                    if not os.path.exists(entry_scene):
-                        sanitize_and_extract_zip(target_file, item_folder)
+                    # If zip, extract/rewrite package if newly downloaded, missing entry scene, or zip marker is missing/outdated
+                    if filename.lower().endswith(".zip"):
+                        entry_scene = os.path.join(item_folder, "LivingEnvironmentTemplate.tscn")
+                        marker_path = os.path.join(item_folder, ".lcp_zip_extracted.json")
+                        marker_ok = False
+                        if os.path.exists(marker_path) and os.path.exists(entry_scene):
+                            try:
+                                with open(marker_path, "r", encoding="utf-8") as mf:
+                                    mdata = json.load(mf)
+                                zstat = os.stat(target_file)
+                                marker_ok = (
+                                    mdata.get("rewritten") is True
+                                    and mdata.get("zip_size") == zstat.st_size
+                                    and mdata.get("zip_mtime") == zstat.st_mtime
+                                )
+                            except Exception:
+                                marker_ok = False
+                        if dl_status == "downloaded" or not marker_ok:
+                            sanitize_and_extract_zip(target_file, item_folder, f"res://downloaded_living_media/{item_id}")
 
             except Exception as e:
-                print(f"  [Warning] Download failed for media of #{item_id}: {e}", file=sys.stderr)
+                print(f"  [Warning] Download failed for media of #{item_id}: {e}", file=sys.stderr, flush=True)
 
         if thumb_uri:
             orig_thumb = os.path.basename(urllib.parse.urlparse(thumb_uri).path) or f"thumb_{item_id}.jpg"
@@ -347,10 +468,11 @@ def main():
 
             target_thumb = os.path.join(item_folder, thumb_filename)
             try:
-                download_file(thumb_uri, target_thumb, args.password)
-                local_thumb_res = f"res://downloaded_living_media/{item_id}/{thumb_filename}"
+                thumb_status = download_file(thumb_uri, target_thumb, args.password)
+                if thumb_status in ("cached", "downloaded"):
+                    local_thumb_res = f"res://downloaded_living_media/{item_id}/{thumb_filename}"
             except Exception as e:
-                print(f"  [Warning] Download failed for thumbnail of #{item_id}: {e}", file=sys.stderr)
+                print(f"  [Warning] Download failed for thumbnail of #{item_id}: {e}", file=sys.stderr, flush=True)
 
         # Build normalized friendly meta for Godot
         meta = normalize_item_meta(item, item_id, local_media_res, media_type, local_thumb_res)

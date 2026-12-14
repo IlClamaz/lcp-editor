@@ -1,19 +1,22 @@
 shader_type spatial;
-render_mode unshaded, shadows_disabled, cull_disabled, blend_mix, depth_draw_opaque;
+// Stile unificato con label_chalk_lit / label_chalk.gdshaderinc del plugin delle mappe:
+// stesso bianco caldo, illuminazione PBR (relief_light), filtro anti-aliasing fwidth e usura porosa.
+render_mode cull_disabled, blend_mix, depth_draw_never, specular_disabled;
 
-uniform vec4 chalk_color : source_color = vec4(1,1,1,1);
-uniform float chalk_alpha : hint_range(0.0, 1.0) = 0.8;
-uniform float wear : hint_range(0.0, 1.0) = 1;
-uniform float world_scale = 1;
+uniform vec4 chalk_color : source_color = vec4(0.96, 0.92, 0.85, 1.0);
+uniform float chalk_alpha : hint_range(0.0, 1.0) = 1.0;
+uniform float wear : hint_range(0.0, 1.0) = 0.7;
+uniform float world_scale = 0.1;
+uniform float relief_light : hint_range(0.0, 1.0) = 0.78;
 uniform float wobble_m = 0.005;
+uniform sampler2D text_mask : filter_linear, repeat_disable;
+uniform bool has_text_mask = false;
 
 varying vec3 v_world;
-
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
 }
-
 
 float noise(vec2 p) {
 	vec2 i = floor(p);
@@ -26,69 +29,77 @@ float noise(vec2 p) {
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+float noise_aa(vec2 p, float freq, float px_size) {
+	float fade = 1.0 - smoothstep(0.42, 1.35, px_size * freq);
+	return mix(0.5, noise(p * freq), fade);
+}
 
-float fbm(vec2 p) {
+vec2 rot2(vec2 p, float c, float s) {
+	return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+float fbm_aa(vec2 p, float freq, float px_size) {
 	float v = 0.0;
 	float a = 0.5;
+	float f = freq;
 	for (int i = 0; i < 5; i++) {
-		v += a * noise(p);
-		p = p * 2.13 + vec2(1.7, 9.2);
+		v += a * noise_aa(p, f, px_size);
+		p = rot2(p, 0.80, 0.60) + vec2(1.7, 9.2);
+		f *= 2.13;
 		a *= 0.5;
 	}
 	return v;
 }
 
-
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float n = noise(v_world.xz * 8.0);
 	float w1 = noise(v_world.xz * 4.6);
 	float w2 = noise(v_world.xz * 4.6 + 17.0);
-	VERTEX += vec3(w1 - 0.5, 0.0, w2 - 0.5) * 1.8 * wobble_m * wear;
-	VERTEX += NORMAL * ((n - 0.5) * 2.0 * wobble_m * wear);
+	VERTEX.xz += vec2(w1 - 0.5, w2 - 0.5) * 2.2 * wobble_m * wear;
 }
 
-
 void fragment() {
-	vec2 p = v_world.xz * world_scale;
+	vec2 gp = (v_world.xz + vec2(v_world.y * 0.37, -v_world.y * 0.23)) * world_scale;
+	float px_size = max(length(fwidth(gp)), 1e-4);
 
-	// Pressure: thick piled chalk vs a light pass that lets the floor through.
-	float pressure = fbm(p * 1.05);
-	float pressure2 = fbm(p * 2.4 + 5.0);
+	float pressure = fbm_aa(gp, 1.05, px_size);
+	float pressure2 = fbm_aa(gp + vec2(2.1, -1.3), 2.4, px_size);
+	float scumble = fbm_aa(vec2(gp.x * 3.4, gp.y * 14.0), 1.0, px_size * 8.0);
+	float scumble2 = fbm_aa(vec2(gp.x * 11.0 + 2.0, gp.y * 4.1 + 3.3), 1.0, px_size * 7.5);
 
-	// Dragged-stick scumble (parallel chalk passes, not a solid fill).
-	float scumble = fbm(vec2(p.x * 3.4, p.y * 14.0));
-	float scumble2 = fbm(vec2(p.x * 11.0 + 2.0, p.y * 4.1 + 3.3));
+	float dust = fbm_aa(gp, 10.0, px_size);
+	float speckle = noise_aa(rot2(gp, 0.877, 0.479), 34.0, px_size);
+	float crumbs = noise_aa(rot2(gp, -0.416, 0.909) + vec2(3.7, 1.9), 64.0, px_size);
+	float micro = noise_aa(rot2(gp, 0.283, -0.959) + vec2(7.1, 4.3), 104.0, px_size);
 
-	// Powder / grit of chalk dust on a rough floor.
-	float dust = fbm(p * 16.0);
-	float speckle = noise(p * 48.0);
-	float crumbs = noise(p * 92.0);
+	float holes_n = speckle * 0.40 + crumbs * 0.25 + micro * 0.10 + dust * 0.25;
+	float hole_bar = wear * 0.44;
+	float chalk_mask = smoothstep(hole_bar, hole_bar + 0.16, holes_n);
 
-	// Fine grit only — small pits, not large blotches that erase the stroke.
-	float holes_n = speckle * 0.5 + crumbs * 0.35 + noise(p * 140.0) * 0.15;
+	float chalk_alpha_mod = chalk_mask * mix(0.95, 0.62, wear);
+	chalk_alpha_mod *= mix(1.0, mix(0.76, 1.0, pressure * 0.45 + scumble * 0.35 + scumble2 * 0.20), wear * 0.55);
+	chalk_alpha_mod = mix(1.0, chalk_alpha_mod, clamp(wear * 1.4, 0.0, 1.0));
 
-	// Wear 0 = no holes. Wear 1 = denser pinholes, stroke body still there.
-	float hole_bar = wear * 0.42;
-	float chalk_mask = smoothstep(hole_bar, hole_bar + 0.14, holes_n);
-
-	float alpha = chalk_mask * mix(0.5, 0.36, wear);
-	alpha *= mix(1.0, mix(0.84, 1.0, scumble * 0.6 + scumble2 * 0.4), wear * 0.45);
-
-	// Incoming color is only a tint. Brighter chalk, still not neon-solid.
 	vec3 base = chalk_color.rgb;
-	float luma = dot(base, vec3(0.299, 0.587, 0.114));
-	vec3 desat = mix(base, vec3(luma), 0.35);
-	desat *= 0.82;
-	desat = min(desat, vec3(0.86, 0.87, 0.88));
-
-	vec3 dusty = desat * mix(0.58, 0.82, dust);
-	vec3 piled = desat * mix(0.92, 1.12, pressure);
+	vec3 dusty = base * mix(0.72, 0.90, dust);
+	vec3 piled = min(base * mix(0.95, 1.08, pressure), vec3(1.0));
 	float tone = clamp(pressure * 0.4 + pressure2 * 0.2 + dust * 0.4, 0.0, 1.0);
-	vec3 col = mix(dusty, piled, tone);
-	col *= mix(0.82, 1.0, speckle);
+	vec3 col = mix(dusty, piled, tone) * mix(0.86, 1.0, speckle);
+	vec3 chalk_col = mix(base, col, clamp(wear * 1.2, 0.0, 1.0));
 
-	ALBEDO = col;
-	// Smooth transparency (no alpha-scissor cutout).
-	ALPHA = chalk_color.a * chalk_alpha * alpha;
+	float mask_a = 1.0;
+	if (has_text_mask) {
+		mask_a = texture(text_mask, UV).a;
+	} else {
+		// Bordo piatto a gesso: nucleo pieno coerente con le scritte e margine leggermente polveroso.
+		float edge_dist = abs(UV.y - 0.5) * 2.0;
+		float edge_noise = (fbm_aa(gp * 1.6, 1.0, px_size * 1.6) - 0.5) * 0.24;
+		mask_a = 1.0 - smoothstep(0.74 + edge_noise, 1.02 + edge_noise, edge_dist);
+	}
+
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	ALBEDO = chalk_col * relief_light;
+	EMISSION = chalk_col * (1.0 - relief_light) * 0.85;
+	ROUGHNESS = 1.0;
+	ALPHA = chalk_color.a * chalk_alpha * chalk_alpha_mod * mask_a;
 }

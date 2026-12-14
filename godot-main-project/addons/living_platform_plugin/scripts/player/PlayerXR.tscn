@@ -17,6 +17,7 @@ size = Vector3(1, 0.2, 1)
 
 [node name="XRCamera3D" type="XRCamera3D" parent="."]
 fov = 70.0
+far = 10000.0
 
 [node name="XRController3D_left" type="XRController3D" parent="."]
 tracker = &"left_hand"

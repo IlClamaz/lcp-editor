@@ -12,6 +12,7 @@ class_name LivingEnvironment
 
 var nextsave_pwd: String
 var _rebuild_in_progress: bool = false
+var _lcp_sync_pid: int = -1
 var _omeka_event_service := OmekaEventService.new()
 
 ## stream player for one-shot event triggered sounds
@@ -61,6 +62,9 @@ func _enter_tree():
 
 
 func _exit_tree():
+	if _lcp_sync_pid > 0 and OS.is_process_running(_lcp_sync_pid):
+		OS.kill(_lcp_sync_pid)
+		_lcp_sync_pid = -1
 	scene_upload_success.disconnect(_on_scene_upload_success)
 	scene_upload_error.disconnect(_on_scene_upload_error)
 	scene_list_success.disconnect(_on_scene_list_success)
@@ -164,13 +168,13 @@ func rebuild_environment():
 					if p != "" and FileAccess.file_exists(p):
 						var ext = p.get_extension().to_lower()
 						if ext in ["glb", "gltf", "png", "jpg", "jpeg", "hdr", "ogg", "wav", "mp3"]:
-							# Se l'item ha appena scaricato roba nuova, 
-							# distruggiamo la vecchia ricevuta di Godot. Lo obbligherà a importarlo.
-							if item._must_reinstantiate_medium and FileAccess.file_exists(p + ".import"):
-								DirAccess.remove_absolute(p + ".import")
+							var import_file := p + ".import"
+							# Se il file su disco è più recente della ricevuta .import, eliminiamo quella vecchia per forzare il reimport.
+							if FileAccess.file_exists(import_file) and FileAccess.get_modified_time(p) > FileAccess.get_modified_time(import_file):
+								DirAccess.remove_absolute(import_file)
 								
 							# Se il file .import manca, lo mettiamo nella lista dei "ricercati"
-							if not FileAccess.file_exists(p + ".import"):
+							if not FileAccess.file_exists(import_file):
 								if not pending_files.has(p): pending_files.append(p)
 
 			# Se c'è almeno un file da importare, ci mettiamo in attesa blindata
@@ -178,26 +182,43 @@ func rebuild_environment():
 				import_progress.emit("Verifying resources (%d files)..." % pending_files.size())
 				print("LivingEnvironment: In attesa dell'importazione fisica di %d file..." % pending_files.size())
 				
-				# Svegliamo l'Editor
-				for p in pending_files: 
-					fs.update_file(p)
-				fs.scan()
+				# Se Godot sta già scansionando/reimportando, attendiamo prima di avviare un altro scan
+				var pre_scan_wait := 0
+				while fs.is_scanning() and pre_scan_wait < 600:
+					await get_tree().create_timer(0.1).timeout
+					pre_scan_wait += 1
+
+				# Svegliamo l'Editor solo per i file ancora privi di .import
+				var still_pending: Array[String] = []
+				for p in pending_files:
+					if not FileAccess.file_exists(p + ".import"):
+						still_pending.append(p)
+						fs.update_file(p)
+				if still_pending.size() > 0 and not fs.is_scanning():
+					fs.scan()
 				
-				# Non ci fidiamo di Godot, guardiamo i file sul disco
-				var timeout_counter = 0
+				# Non ci fidiamo di Godot, guardiamo i file sul disco e attendiamo la fine dello scan.
+				# Finché il numero di .import continua a salire o l'editor sta importando non scatta il timeout.
+				var idle_counter = 0
+				var last_imported_count = -1
 				while true:
-					var all_done = true
+					var imported_count = 0
 					for p in pending_files:
-						if not FileAccess.file_exists(p + ".import"):
-							all_done = false
-							break
+						if FileAccess.file_exists(p + ".import"):
+							imported_count += 1
 					
-					# Usciamo se tutti i file .import sono stati creati (o dopo 60 secondi come sicurezza)
-					if all_done or timeout_counter > 600: 
+					if imported_count != last_imported_count:
+						last_imported_count = imported_count
+						idle_counter = 0
+						import_progress.emit("Importing resources (%d/%d)..." % [imported_count, pending_files.size()])
+					elif not fs.is_scanning():
+						idle_counter += 1
+					
+					# Usciamo quando tutti i .import esistono e lo scan dell'editor è terminato (o dopo 60s di inattività)
+					if (imported_count >= pending_files.size() and not fs.is_scanning()) or idle_counter > 600:
 						break
 						
 					await get_tree().create_timer(0.1).timeout
-					timeout_counter += 1
 
 				print("LivingEnvironment: Tutte le risorse sono state importate con successo!")
 			else:
@@ -256,6 +277,7 @@ func _run_lcp_sync_worker() -> bool:
 		return false
 
 	var args: PackedStringArray = [
+		"-u",
 		script_path,
 		"--url", base_url,
 		"--id", str(item_id),
@@ -266,37 +288,35 @@ func _run_lcp_sync_worker() -> bool:
 		args.append("--password")
 		args.append(nextsave_pwd)
 
-	var thread_data := {
-		"bin": python_bin,
-		"args": args,
-		"output": [],
-		"exit_code": -1,
-		"done": false
-	}
-	var sync_thread := Thread.new()
-	sync_thread.start(func():
-		var thread_out: Array = []
-		var code: int = OS.execute(thread_data.bin, thread_data.args, thread_out, true)
-		thread_data.exit_code = code
-		thread_data.output = thread_out
-		thread_data.done = true
-	)
+	var pipe_res := OS.execute_with_pipe(python_bin, args, false)
+	var pid: int = int(pipe_res.get("pid", -1))
+	if pipe_res.is_empty() or pid <= 0:
+		push_error("LivingEnvironment: Impossibile avviare lcp_sync.py tramite pipe.")
+		return false
 
-	while not thread_data.done:
-		import_progress.emit("Sincronizzazione risorse via Python worker...")
-		await get_tree().create_timer(0.2).timeout
+	_lcp_sync_pid = pid
+	var stdio: FileAccess = pipe_res.get("stdio")
+	var stderr_pipe: FileAccess = pipe_res.get("stderr")
+	var all_err: PackedStringArray = []
 
-	sync_thread.wait_to_finish()
-	var exit_code: int = thread_data.exit_code
-	var output: Array = thread_data.output
+	while OS.is_process_running(pid):
+		_drain_lcp_pipe(stdio, false, all_err)
+		_drain_lcp_pipe(stderr_pipe, true, all_err)
+		if not is_inside_tree():
+			if OS.is_process_running(pid):
+				OS.kill(pid)
+			_lcp_sync_pid = -1
+			return false
+		await get_tree().create_timer(0.1).timeout
 
-	for line in output:
-		var line_str := str(line).strip_edges()
-		if line_str != "":
-			print("[lcp_sync] %s" % line_str)
+	_drain_lcp_pipe(stdio, false, all_err)
+	_drain_lcp_pipe(stderr_pipe, true, all_err)
+
+	var exit_code := OS.get_process_exit_code(pid)
+	_lcp_sync_pid = -1
 
 	if exit_code != 0:
-		var err_msg := "Python worker terminato con codice %d:\n%s" % [exit_code, "\n".join(output)]
+		var err_msg := "Python worker terminato con codice %d:\n%s" % [exit_code, "\n".join(all_err)]
 		push_error("LivingEnvironment: %s" % err_msg)
 		return false
 
@@ -352,6 +372,22 @@ func _run_lcp_sync_worker() -> bool:
 
 	print("LivingEnvironment: LCP Sync completato con successo — %d items, %d eventi." % [_omeka_tree.size(), omeka_events.size()])
 	return true
+
+
+func _drain_lcp_pipe(pipe: FileAccess, is_stderr: bool, err_log: PackedStringArray) -> void:
+	if pipe == null:
+		return
+	while true:
+		var line := pipe.get_line()
+		if line == "" and pipe.get_error() != OK:
+			break
+		var line_str := line.strip_edges()
+		if line_str != "":
+			print("[lcp_sync] %s" % line_str)
+			if is_stderr:
+				err_log.append(line_str)
+			else:
+				import_progress.emit(line_str)
 
 
 func _find_python_executable() -> String:
