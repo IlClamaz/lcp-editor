@@ -249,3 +249,84 @@ static func _scene_root_environment_id(scene_path: String) -> int:
 		return -1
 
 	return -1
+
+
+## Returns the unscaled base size in meters of [param root] from its Volume AABB
+## (falling back to visual AABB, or Vector3.ONE when empty).
+static func get_item_base_size(root: Node3D) -> Vector3:
+	if root == null:
+		return Vector3.ONE
+	var aabb: AABB = get_volume_aabb(root)
+	if aabb.size.is_zero_approx():
+		aabb = get_node_aabb(root)
+	if aabb.size.is_zero_approx():
+		return Vector3.ONE
+	return aabb.size
+
+
+## Collects a flat pre-order inventory snapshot of LivingItem nodes under [param env_root].
+static func scan_environment(env_root: LivingEnvironment) -> Array:
+	var out: Array = []
+	if env_root == null:
+		return out
+	_scan_environment_r(env_root, out, 0)
+	return out
+
+
+static func _scan_environment_r(n: LivingItem, accumulator: Array, level: int) -> void:
+	var is_locked := n.has_meta(LivingConstants.META_EDIT_LOCK) and bool(n.get_meta(LivingConstants.META_EDIT_LOCK))
+	accumulator.append({
+		"name": n.name,
+		"visible": n.is_visible_in_tree(),
+		"locked": is_locked,
+		"nesting_level": level,
+		"instance_id": n.get_instance_id(),
+		"node_path": n.get_path(),
+		"thumbnail_path": n.thumbnail_path,
+		"type": n.get_script().get_global_name() if n.get_script() != null else n.get_class(),
+	})
+	for c in n.get_children():
+		if c is LivingItem:
+			# Slideshow sources: hide from inventory (slideshow is one object).
+			if n is LivingSlideShowObject:
+				continue
+			_scan_environment_r(c, accumulator, level + 1)
+
+
+## Formats a curated scene filename (e.g. "env_-_2026-01-01_-_xy.tscn") into a display title.
+static func to_pretty_scene_name(file_name: String) -> String:
+	if file_name == "":
+		return "New Scene"
+	var base: String = file_name.get_basename()
+	base = base.replace("_-_", " - ")
+	base = base.replace("_", " ")
+	var words: PackedStringArray = base.split(" ")
+	for i in range(words.size()):
+		if words[i].length() > 0:
+			if i == words.size() - 1 and words[i].length() <= 3:
+				words[i] = words[i].to_upper()
+			else:
+				words[i] = words[i].substr(0, 1).to_upper() + words[i].substr(1)
+	return " ".join(words)
+
+
+## Sanitizes a human-readable scene name into a safe lowercase .tscn filename.
+static func to_safe_scene_filename(pretty_name: String) -> String:
+	var regex := RegEx.new()
+	regex.compile("[^a-zA-Z0-9_\\s-]")
+	var sanitized: String = regex.sub(pretty_name, "", true)
+
+	var safe: String = sanitized.strip_edges().to_lower()
+	safe = safe.replace(" - ", "_-_")
+	safe = safe.replace(" ", "_")
+
+	while safe.find("__") != -1:
+		safe = safe.replace("__", "_")
+
+	if safe == "" or safe == ".tscn":
+		safe = "new_scene"
+
+	if not safe.ends_with(".tscn"):
+		safe += ".tscn"
+
+	return safe

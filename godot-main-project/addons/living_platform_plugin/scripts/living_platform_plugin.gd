@@ -34,6 +34,18 @@ var LIVING_SLIDESHOW_OBJECT_CLASS_NAME = "LivingSlideShowObject"
 var LIVING_VIDEO360_OBJECT_CLASS_NAME = "LivingVideo360Object"
 var LIVING_AUDIO_CLASS_NAME = "LivingAudio"
 
+const CURATOR_DOCK_SCRIPT_PATH := "res://addons/living_platform_plugin/scripts/curator_dock/curator_dock.gd"
+
+var _settings: LivingEditorSettings
+var _scene_setup: LivingSceneSetup
+var _remote: LivingRemoteSceneService
+var _instantiator: LivingEnvironmentInstantiator
+var _dl_progress: LivingDownloadProgress
+var _editor_hooks: LivingEditorHooks
+var _updater: LivingPluginUpdater
+var _tools_menu: LivingToolsMenu
+var _curator_dock: Control
+
 
 func _enable_plugin() -> void:
 	# Add autoloads here.
@@ -83,7 +95,66 @@ func _enter_tree() -> void:
 	add_custom_type(LIVING_CAPTION_LONG_CLASS_NAME, LIVING_CAPTION_CLASS_NAME, preload("ui/living_caption/living_caption_long.gd"), preload("../icon.svg"))
 	add_custom_type(LIVING_CAPTION_HUD_CLASS_NAME, LIVING_CAPTION_CLASS_NAME, preload("ui/living_caption/living_caption_hud.gd"), preload("../icon.svg"))
 
+	# Initialize shared editor services (work independently of the Curator Dock UI)
+	var ei := get_editor_interface()
+	_settings = LivingEditorSettings.new()
+	_scene_setup = LivingSceneSetup.new()
+	_remote = LivingRemoteSceneService.new()
+	_remote.bind_settings(_settings)
+	_instantiator = LivingEnvironmentInstantiator.new()
+	_instantiator.configure(ei, _settings, _scene_setup)
+	_dl_progress = LivingDownloadProgress.new()
+	_editor_hooks = LivingEditorHooks.new()
+	_editor_hooks.bind(ei, get_undo_redo(), _settings, self)
+	_updater = LivingPluginUpdater.new()
+
+	var dock_available := ResourceLoader.exists(CURATOR_DOCK_SCRIPT_PATH)
+	var show_dock := dock_available and _settings.load_show_curator_dock(ei)
+
+	_tools_menu = LivingToolsMenu.new()
+	_tools_menu.register(
+		self,
+		ei,
+		_settings,
+		_scene_setup,
+		_instantiator,
+		_remote,
+		_dl_progress,
+		_updater,
+		dock_available,
+		show_dock
+	)
+	_tools_menu.toggle_dock_requested.connect(_on_toggle_curator_dock)
+
+	if show_dock:
+		_mount_curator_dock()
+
+	call_deferred("_check_plugin_updates_on_startup")
+
+
 func _exit_tree() -> void:
+	_unmount_curator_dock()
+
+	if _tools_menu != null:
+		if _tools_menu.toggle_dock_requested.is_connected(_on_toggle_curator_dock):
+			_tools_menu.toggle_dock_requested.disconnect(_on_toggle_curator_dock)
+		_tools_menu.unregister()
+		_tools_menu = null
+
+	if _dl_progress != null:
+		_dl_progress.stop()
+		_dl_progress = null
+
+	if _editor_hooks != null:
+		_editor_hooks.unbind()
+		_editor_hooks = null
+
+	_instantiator = null
+	_remote = null
+	_scene_setup = null
+	_settings = null
+	_updater = null
+
 	# Clean-up of the plugin goes here.
 	# Always remember to remove it from the engine when deactivated.
 	remove_custom_type(LIVING_AUDIO_CLASS_NAME)
@@ -114,3 +185,55 @@ func _exit_tree() -> void:
 	remove_custom_type(LIVING_AREA_CLASS_NAME)
 	remove_custom_type(LIVING_ENVIRONMENT_CLASS_NAME)
 	remove_custom_type(LIVING_ITEM_CLASS_NAME)
+
+
+func _on_toggle_curator_dock(show: bool) -> void:
+	if _settings != null:
+		_settings.save_show_curator_dock(get_editor_interface(), show)
+	if show:
+		_mount_curator_dock()
+	else:
+		_unmount_curator_dock()
+	if _tools_menu != null:
+		_tools_menu.set_dock_checked(_curator_dock != null)
+
+
+func _mount_curator_dock() -> void:
+	if _curator_dock != null and is_instance_valid(_curator_dock):
+		return
+	if not ResourceLoader.exists(CURATOR_DOCK_SCRIPT_PATH):
+		return
+	var dock_script := load(CURATOR_DOCK_SCRIPT_PATH) as Script
+	if dock_script == null:
+		push_warning("LivingPlatform: Could not load Curator Dock script at %s" % CURATOR_DOCK_SCRIPT_PATH)
+		return
+	var dock: Control = dock_script.new()
+	dock.editor_interface = get_editor_interface()
+	dock.undo_redo = get_undo_redo()
+	dock.settings = _settings
+	dock.remote = _remote
+	dock.scene_setup = _scene_setup
+	dock.inst = _instantiator
+	dock.hooks = _editor_hooks
+	dock.dl = _dl_progress
+	dock.updater = _updater
+	dock.tools_menu = _tools_menu
+	dock.name = "Curator"
+	add_control_to_dock(DOCK_SLOT_RIGHT_UL, dock)
+	_curator_dock = dock
+
+
+func _unmount_curator_dock() -> void:
+	if _curator_dock != null and is_instance_valid(_curator_dock):
+		remove_control_from_docks(_curator_dock)
+		_curator_dock.queue_free()
+	_curator_dock = null
+
+
+func _check_plugin_updates_on_startup() -> void:
+	if _updater == null or _settings == null or not is_inside_tree():
+		return
+	var repo := _settings.load_github_repo(get_editor_interface())
+	var res := await _updater.check_for_updates(self, repo)
+	if res.get("update_available", false):
+		push_warning("LivingPlatform: C'è una nuova versione del plugin disponibile (%s). Usa Project -> Tools -> Living Culture Platform per aggiornare." % str(res.get("latest_version", "")))

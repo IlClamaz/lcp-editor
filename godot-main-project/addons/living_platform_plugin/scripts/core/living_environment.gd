@@ -492,10 +492,21 @@ func _get_events() -> void:
 # FUNZIONALITA' SALVATAGGIO (UPLOAD, DOWNLOAD E LISTA)
 # ==============================================================================
 func upload_scene(custom_file_path: String = ""):
-	var path_to_upload = custom_file_path if custom_file_path != "" else self.scene_file_path
+	var temp_upload_path := ""
+	var path_to_upload := custom_file_path
 	if path_to_upload == "":
-		push_error("Scene has no file path (unsaved scene?)")
-		return
+		if self.scene_file_path == "":
+			push_error("Scene has no file path (unsaved scene?)")
+			scene_upload_error.emit("Scene has no file path (unsaved scene?)")
+			return
+		var clean_res := LivingSceneSanitizer.create_clean_scene_copy(self.scene_file_path)
+		if not clean_res.get("ok", false):
+			var err := str(clean_res.get("error", "Failed preparing scene for upload."))
+			push_error(err)
+			scene_upload_error.emit(err)
+			return
+		temp_upload_path = str(clean_res.get("temp_path", ""))
+		path_to_upload = temp_upload_path
 
 	var local_path := ProjectSettings.globalize_path(path_to_upload)
 	var remote_name := path_to_upload.get_file()
@@ -503,6 +514,13 @@ func upload_scene(custom_file_path: String = ""):
 	var remote_pwd = self.nextsave_pwd
 	
 	print("Uploading file '%s' to '%s'" % [local_path, remote_dir_uri])
+
+	if temp_upload_path != "":
+		var cleanup := func(_a = "", _b = ""):
+			if FileAccess.file_exists(temp_upload_path):
+				DirAccess.remove_absolute(temp_upload_path)
+		scene_upload_success.connect(func(_s, _u): cleanup.call(), CONNECT_ONE_SHOT)
+		scene_upload_error.connect(func(_r): cleanup.call(), CONNECT_ONE_SHOT)
 
 	var uploader = HTTPUploader.new(
 		remote_dir_uri,

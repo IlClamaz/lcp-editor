@@ -76,6 +76,34 @@ func save_properties_to_json_file(properties: Array, json_path: String = LivingC
 	return {"ok": true, "path": json_path}
 
 
+## Fetches all dynamic property tables from Omeka, logs them, and saves to JSON.
+## Returns { "ok": bool, "count": int, "path": String, "error": String? }
+func fetch_and_save_dynamic_properties(
+	host: Node,
+	base_url: String,
+	json_path: String = LivingConstants.STATE_JSON_PATH
+) -> Dictionary:
+	if base_url.strip_edges() == "":
+		return {"ok": false, "error": "Omeka URL is empty"}
+
+	var fetch_result: Dictionary = await fetch_all_tables(host, base_url)
+	if not fetch_result.get("ok", false):
+		return fetch_result
+
+	var properties: Array = fetch_result.get("properties", [])
+	print_properties_to_console(properties)
+
+	var save_result: Dictionary = save_properties_to_json_file(properties, json_path)
+	if not save_result.get("ok", false):
+		return save_result
+
+	return {
+		"ok": true,
+		"count": properties.size(),
+		"path": json_path,
+	}
+
+
 func _is_table_item(item: Dictionary) -> bool:
 	var types = item.get("@type", [])
 	return typeof(types) == TYPE_ARRAY and LivingConstants.OMEKA_KEY_DYNAMIC_PROPERTIES_TABLE_TYPE in types
