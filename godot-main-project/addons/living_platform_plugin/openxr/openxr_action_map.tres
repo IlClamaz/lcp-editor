@@ -1,4 +1,4 @@
-[gd_resource type="OpenXRActionMap" load_steps=425 format=3 uid="uid://b0032cumo7iy4"]
+[gd_resource type="OpenXRActionMap" format=3 uid="uid://b0032cumo7iy4"]
 
 [sub_resource type="OpenXRAction" id="OpenXRAction_yt02o"]
 resource_name = "trigger"
@@ -166,11 +166,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_gtivt"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_h7o7k"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_yb3k7"]
 action = SubResource("OpenXRAction_g8ois")
@@ -226,11 +226,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_c73ge"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_gf4l7"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_61osv"]
 action = SubResource("OpenXRAction_g8ois")
@@ -342,11 +342,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_tqmsp"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_d0gdr"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_ptxfa"]
 action = SubResource("OpenXRAction_g8ois")
@@ -466,11 +466,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_bumax"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_b0wyn"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_v055c"]
 action = SubResource("OpenXRAction_g8ois")
@@ -614,11 +614,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_ojydy"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_spchr"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_qg4ld"]
 action = SubResource("OpenXRAction_ya08p")
@@ -766,11 +766,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_e21pu"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_gdh3l"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_q7voj"]
 action = SubResource("OpenXRAction_g8ois")
@@ -946,11 +946,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_114n8"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_il3me"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_tlv72"]
 action = SubResource("OpenXRAction_g8ois")
@@ -1062,11 +1062,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_k4oo8"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_rvk4k"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_kui0y"]
 action = SubResource("OpenXRAction_g8ois")
@@ -1186,11 +1186,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_4dtae"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_o5vms"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_p7w3o"]
 action = SubResource("OpenXRAction_g8ois")
@@ -1310,11 +1310,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_4lcji"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_ir405"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_jy7lk"]
 action = SubResource("OpenXRAction_g8ois")
@@ -1450,11 +1450,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_q646c"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_e4txr"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_rpyri"]
 action = SubResource("OpenXRAction_g8ois")
@@ -1682,11 +1682,11 @@ binding_path = "/user/hand/right/input/grip/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_5w854"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/left/input/palm_ext/pose"
+binding_path = "/user/hand/left/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_hvrco"]
 action = SubResource("OpenXRAction_r3w47")
-binding_path = "/user/hand/right/input/palm_ext/pose"
+binding_path = "/user/hand/right/input/grip_surface/pose"
 
 [sub_resource type="OpenXRIPBinding" id="OpenXRIPBinding_0w3us"]
 action = SubResource("OpenXRAction_vacvi")

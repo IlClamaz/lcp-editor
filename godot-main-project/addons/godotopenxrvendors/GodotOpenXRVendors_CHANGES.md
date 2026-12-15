@@ -1,5 +1,88 @@
 # Change history for the Godot OpenXR loaders asset
 
+## 5.2.1
+
+- Improve detection for hybrid apps support (#557, #558)
+
+## 5.2.0
+
+- Update `GodotPanelApp` implementation and manifest declaration to match version 4.6 of `GodotApp` (#552)
+- Request eye-tracking permission when eye-tracked foveated rendering is enabled (#551)
+- Add support for launching hybrid apps in `AUTO` mode (#547)
+- Rename hybrid app `immersive` mode to `spatial` (#543)
+- Fix XR setup wizard asset store button (#542)
+- Update to godot-cpp v10.0-stable (#537)
+- Add support for exporting spatial container applications on Android XR (#536)
+- Switch to the OpenXR developer API layers provided by Khronos (#532)
+- Update OpenXR to version 1.1.63 (#533)
+- Recommend mobile renderer in setup wizard for Godot v4.7+ (#523)
+- Add support for `XR_ANDROID_geospatial` (#528)
+- Copy XrUuid <-> String conversions from Godot Core (#521)
+- Implement `XR_ANDROID_viewport_feathering` (#530)
+- Allow configuring Android XR's spatial API version (#529)
+- Implement `XR_ANDROID_global_passthrough_dimming` (#531)
+- Use 4.6 version of Godot Android Library and match its Android dependencies (#526)
+- Update permission checks for AndroidXR Trackables (#514)
+- Add permission check for XR_ANDROID_light_estimation (#512)
+- Improve AndroidXR extension initialization (#510)
+- Use system property structure to determine passthrough camera support (#511)
+- Warn users that frame synthesis requires "Flip Y" on Android XR (#508)
+- Fix reported security alerts (#507)
+- Improve dynamic resolution sample (#506)
+- Add API to check if `OpenXRAndroidPassthroughCameraStateExtension` is enabled (#505)
+- `XR_ANDROID_enumerate_system_extension_properties` (#503)
+- Handle runtime changes to app permissions in face and eye tracking extensions (#501)
+
+## 5.1.0
+
+- Add manual page for Android XR Trackables (#499)
+- Automatically start Android XR Streaming client (#498)
+- Fix permission handling in Android XR Depth Texture Extension (#497)
+- Implement `XR_ANDROID_device_anchor_persistence_extension` (#457)
+- Implement `XR_ANDROID_raycast` (#456)
+- Implement `XR_ANDROID_trackables_object` (#466)
+- Implement `XR_ANDROID_trackables` (#455)
+- Add documentation for the OpenXR validation layers (#496)
+- Improvements to the documentation / README (#492 / #493 / #494)
+- Add the Meta anchor API permission when the scene API is enabled (#491)
+- Add support for the composition layer extensions to the main projection layer (#464)
+- Implement `XR_ANDROID_mouse_interaction` (#474)
+
+## 5.0.1
+
+- Fix crash when using space warp on Godot 4.7 (#487)
+- Make `godot_openxr_vendors::Recommendation` destructor virtual (#488)
+
+## 5.0.0
+
+- Do not initialize light estimation extension if unsupported (#478)
+- Fix some minor issues identified by AI (#476)
+- Change space warp sample to use OpenGL renderer (#472)
+- Remove the "Simple Controller" interaction profile in all samples (#471)
+- Add support for `XR_ANDROID_unbounded_reference_space` extension (#458)
+- Update Android XR headers (#469)
+- Add a `create_new_extension.py` script to create scaffolding for new extensions (#467)
+- Fix environment depth extensions (#447)
+- Fix property type in `ADD_PROPERTY()` call to match the underlying data type (#462)
+- Update `extension_api.json` to hold OpenXR singletons (#461)
+- Wizard: Call the default XR main scene `xr_main.tscn` to avoid confusion (#453)
+- Android XR: Add export option to add experimental flag (#454)
+- Allow embedding OpenXR validation layers on Android (#353)
+- Add manual page for Android XR Dynamic Resolution (#450)
+- Allow switching hybrid mode on desktop for testing (#312)
+- Add support for `XR_ANDROID_recommended_resolution` (#393)
+- Don't include the OpenXR loader because it's added by Godot now (#449)
+- Add support for `XR_EXTX2_stationary_reference_space` extension (#418)
+- Make REC709 default for `XR_FB_color_space` (#307)
+- Add `XR_META_hand_tracking_microgestures` to hand tracking sample (#340)
+- Stop using deprecated `OpenXRExtensionWrapperExtension` and rename `*ExtensionWrapper` to `*Extension` (#414)
+- Update to support Godot 4.6+ (#407)
+
+## 4.3.1
+
+- Fix crash when using space warp on Godot 4.7 (#489)
+- Fix environment depth extensions (#448)
+
 ## 4.3.0
 
 - Fix issue with instant splash screen
