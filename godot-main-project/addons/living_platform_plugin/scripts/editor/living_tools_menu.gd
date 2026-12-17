@@ -214,10 +214,6 @@ func _run_install_update(repo: String) -> void:
 		_show_notice(str(res.get("message", "Update failed.")))
 		return
 
-	var fs := _editor_interface.get_resource_filesystem()
-	if fs != null:
-		fs.scan()
-
 	var restart_dialog := ConfirmationDialog.new()
 	restart_dialog.title = "Update Complete"
 	restart_dialog.dialog_text = str(res.get("message", "Plugin updated.")) + "\n\nDo you want to restart the editor now?"
@@ -230,5 +226,8 @@ func _run_install_update(repo: String) -> void:
 	)
 	restart_dialog.canceled.connect(func():
 		restart_dialog.queue_free()
+		var fs := _editor_interface.get_resource_filesystem()
+		if fs != null:
+			fs.scan()
 	)
 	restart_dialog.popup_centered()

@@ -33,6 +33,7 @@ var ui: CuratorDockUIBuilder.CuratorDockUI
 var _last_scene_root: Node = null
 var _had_scene := false
 var _env_refresh_pending: bool = false
+var _status_bar_clear_seq: int = 0
 
 
 func _ready() -> void:
@@ -292,13 +293,21 @@ func _do_status_bar_refresh() -> void:
 
 
 func _schedule_status_bar_clear() -> void:
-	await get_tree().create_timer(3.0).timeout
-	if not is_instance_valid(ui) or not is_instance_valid(ui.status_bar):
+	var tree := get_tree()
+	if tree == null:
 		return
-	if ui.status_bar.text == "Scene Successfully Loaded":
-		ui.status_bar.text = ""
-		if is_instance_valid(ui.status_bar_panel):
-			ui.status_bar_panel.visible = false
+	_status_bar_clear_seq += 1
+	var seq := _status_bar_clear_seq
+	tree.create_timer(3.0).timeout.connect(func():
+		if not is_instance_valid(self) or seq != _status_bar_clear_seq:
+			return
+		if not is_instance_valid(ui) or not is_instance_valid(ui.status_bar):
+			return
+		if ui.status_bar.text == "Scene Successfully Loaded":
+			ui.status_bar.text = ""
+			if is_instance_valid(ui.status_bar_panel):
+				ui.status_bar_panel.visible = false
+	, CONNECT_ONE_SHOT)
 
 
 func _on_updater_check_finished(_ok: bool, _update_available: bool, _latest_version: String, _message: String) -> void:
