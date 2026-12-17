@@ -25,6 +25,13 @@ var inst: LivingEnvironmentInstantiator
 var dl: LivingDownloadProgress
 
 var pending_post_open_sync: bool = false
+var _last_fetch_user_initiated: bool = false
+var _last_fetched_env_id: int = 0
+var _allow_fetch_auth_retry: bool = false
+var _allow_upload_auth_retry: bool = false
+var _allow_download_auth_retry: bool = false
+var _last_download_env_id: int = 0
+var _last_download_remote_name: String = ""
 
 
 func bind(
@@ -99,7 +106,7 @@ func wire_ui() -> void:
 		ui_refresh_requested.emit()
 	)
 	ui.save_btn.pressed.connect(save_pressed)
-	ui.scene_fetch_btn.pressed.connect(fetch_scenes)
+	ui.scene_fetch_btn.pressed.connect(func(): fetch_scenes(true))
 	ui.download_btn.pressed.connect(download_or_create_pressed)
 	ui.restore_components_btn.pressed.connect(restore_components_pressed)
 
@@ -128,6 +135,11 @@ func refresh_controls(has_valid_open_env: bool) -> void:
 
 	ui.download_btn.disabled = busy.is_busy or not has_valid_dropdown_env or not has_valid_scene_selected
 	ui.download_btn.text = "CREATE" if is_create_selected else "DOWNLOAD"
+	ui.download_btn.tooltip_text = (
+		"Create a new local scene from the selected Omeka S Environment"
+		if is_create_selected
+		else "Download and open the selected remote scene"
+	)
 	ui.save_btn.disabled = not has_valid_open_env or busy.is_busy
 	ui.restore_components_btn.disabled = busy.is_busy or not has_valid_open_env
 
@@ -196,6 +208,7 @@ func fetch_item_sets() -> void:
 
 	ui.item_set_list.clear()
 	ui.item_set_list.add_item("Loading item sets...", 0)
+	CuratorDockUIBuilder.update_option_none_color(ui.item_set_list)
 	ui.item_set_list.disabled = true
 	ui.item_set_fetch_btn.disabled = true
 	ui.item_set_fetch_btn.text = "Loading..."
@@ -224,6 +237,7 @@ func fetch_item_sets() -> void:
 		ui.item_set_list.select(reselect_idx)
 	else:
 		ui.item_set_list.select(0)
+	CuratorDockUIBuilder.update_option_none_color(ui.item_set_list)
 
 	ui.item_set_list.disabled = false
 	ui.item_set_fetch_btn.disabled = false
@@ -237,12 +251,14 @@ func _finish_item_set_fetch_error(msg: String) -> void:
 	ui.item_set_list.add_item("(%s)" % msg, -1)
 	ui.item_set_list.set_item_disabled(1, true)
 	ui.item_set_list.select(0)
+	CuratorDockUIBuilder.update_option_none_color(ui.item_set_list)
 	ui.item_set_list.disabled = false
 	ui.item_set_fetch_btn.disabled = false
 	ui.item_set_fetch_btn.text = "Update List"
 
 
 func _on_item_set_selected(_idx: int) -> void:
+	CuratorDockUIBuilder.update_option_none_color(ui.item_set_list)
 	await fetch_environments()
 
 
@@ -312,12 +328,18 @@ func fetch_environments() -> void:
 	ui_refresh_requested.emit()
 
 
-func fetch_scenes() -> void:
+func fetch_scenes(user_initiated: bool = false) -> void:
 	var selected_env_id := int(ui.env_list.get_selected_id())
 	if selected_env_id <= 0:
 		_reset_scene_list_placeholder()
 		ui_refresh_requested.emit()
 		return
+
+	var pwd := settings.load_env_password(editor_interface, selected_env_id)
+	ui.save_pwd_edit.text = pwd
+	_last_fetch_user_initiated = user_initiated
+	_last_fetched_env_id = selected_env_id
+	_allow_fetch_auth_retry = user_initiated
 
 	ui.scene_fetch_btn.disabled = true
 	ui.scene_fetch_btn.text = "Updating..."
@@ -330,7 +352,7 @@ func fetch_scenes() -> void:
 		host,
 		ui.global_omeka_url.text.strip_edges(),
 		selected_env_id,
-		ui.save_pwd_edit.text
+		pwd
 	)
 
 
@@ -417,6 +439,12 @@ func download_or_create_pressed() -> void:
 	if typeof(meta) != TYPE_STRING or str(meta) == "":
 		return
 
+	var pwd := settings.load_env_password(editor_interface, selected_env_id).strip_edges()
+	ui.save_pwd_edit.text = pwd
+	_last_download_env_id = selected_env_id
+	_last_download_remote_name = str(meta)
+	_allow_download_auth_retry = true
+
 	ui.download_btn.disabled = true
 	ui.download_btn.text = "Initializing..."
 	busy.begin_work()
@@ -428,7 +456,7 @@ func download_or_create_pressed() -> void:
 		ui.global_omeka_url.text.strip_edges(),
 		selected_env_id,
 		str(meta),
-		ui.save_pwd_edit.text.strip_edges(),
+		pwd,
 		dl
 	)
 
@@ -494,6 +522,22 @@ func _on_env_selected(_idx: int) -> void:
 func _execute_save_and_upload(old_path: String, new_path: String, needs_rename: bool) -> void:
 	await host.get_tree().create_timer(0.1).timeout
 
+	var env := settings.get_environment(editor_interface)
+	var env_id := int(env.item_id) if env != null else 0
+	var pwd := settings.load_env_password(editor_interface, env_id).strip_edges()
+	if pwd == "":
+		var auth_res := await LivingNextcloudAuthDialog.prompt_password(
+			editor_interface,
+			settings,
+			env_id,
+			"Enter the Nextcloud password to save scenes to the server:"
+		)
+		if not auth_res.get("confirmed", false):
+			return
+		pwd = str(auth_res.get("password", ""))
+	ui.save_pwd_edit.text = pwd
+	_allow_upload_auth_retry = true
+
 	ui.save_btn.disabled = true
 	ui.save_btn.text = "SAVING..."
 
@@ -510,10 +554,14 @@ func _execute_save_and_upload(old_path: String, new_path: String, needs_rename: 
 		editor_interface.save_scene()
 		await host.get_tree().create_timer(0.5).timeout
 
-	remote.upload_scene(editor_interface, ui.save_pwd_edit.text)
+	remote.upload_scene(editor_interface, pwd)
 
 
 func _on_upload_finished(success: bool, msg: String) -> void:
+	if not success and _allow_upload_auth_retry and LivingEditorSettings.is_auth_error(msg):
+		_allow_upload_auth_retry = false
+		_prompt_and_retry_upload()
+		return
 	_toast(msg, 2.0)
 	if not success:
 		push_error("Curator Dock: " + msg)
@@ -530,8 +578,15 @@ func _on_fetch_finished(success: bool, file_list: Array, msg: String) -> void:
 
 	var count := 1
 	if not success:
-		ui.scene_list.set_item_text(0, "Connection Error or missing password")
-		_toast(msg, 3.5)
+		if LivingEditorSettings.is_auth_error(msg):
+			ui.scene_list.set_item_text(0, "🔒 Password required (Tools or Update List)")
+			if _last_fetch_user_initiated and _allow_fetch_auth_retry:
+				_allow_fetch_auth_retry = false
+				_prompt_and_retry_fetch(_last_fetched_env_id)
+		else:
+			ui.scene_list.set_item_text(0, "Connection error — click Update List")
+			if _last_fetch_user_initiated:
+				_toast(msg, 3.5)
 	else:
 		for f in file_list:
 			if typeof(f) == TYPE_DICTIONARY:
@@ -556,6 +611,10 @@ func _on_workflow_progress(msg: String) -> void:
 
 
 func _on_workflow_finished(success: bool, msg: String) -> void:
+	if not success and _allow_download_auth_retry and LivingEditorSettings.is_auth_error(msg):
+		_allow_download_auth_retry = false
+		_prompt_and_retry_download(_last_download_env_id, _last_download_remote_name)
+		return
 	busy.end_work(success)
 	_toast(msg, 3.0)
 	ui.download_btn.text = "DOWNLOAD"
@@ -565,6 +624,63 @@ func _on_workflow_finished(success: bool, msg: String) -> void:
 		scene_setup.ensure_all(env, settings.edited_scene_root(editor_interface))
 	ui_refresh_requested.emit()
 	env_refresh_requested.emit()
+
+
+func _prompt_and_retry_fetch(env_id: int) -> void:
+	var auth_res := await LivingNextcloudAuthDialog.prompt_password(
+		editor_interface,
+		settings,
+		env_id,
+		"Authentication required (401). Enter the Nextcloud password to list scenes:"
+	)
+	if auth_res.get("confirmed", false):
+		ui.save_pwd_edit.text = str(auth_res.get("password", ""))
+		fetch_scenes(false)
+
+
+func _prompt_and_retry_upload() -> void:
+	var env := settings.get_environment(editor_interface)
+	var env_id := int(env.item_id) if env != null else 0
+	var auth_res := await LivingNextcloudAuthDialog.prompt_password(
+		editor_interface,
+		settings,
+		env_id,
+		"Authentication failed (401). Please enter the Nextcloud password:"
+	)
+	if auth_res.get("confirmed", false):
+		var pwd := str(auth_res.get("password", ""))
+		ui.save_pwd_edit.text = pwd
+		remote.upload_scene(editor_interface, pwd)
+	else:
+		ui.save_btn.text = "SAVE..."
+		ui.save_btn.disabled = false
+		_toast("Save canceled.", 2.0)
+
+
+func _prompt_and_retry_download(env_id: int, remote_name: String) -> void:
+	var auth_res := await LivingNextcloudAuthDialog.prompt_password(
+		editor_interface,
+		settings,
+		env_id,
+		"Authentication failed (401). Enter the Nextcloud password to download this scene:"
+	)
+	if auth_res.get("confirmed", false) and remote_name != "":
+		var pwd := str(auth_res.get("password", ""))
+		ui.save_pwd_edit.text = pwd
+		remote.download_and_setup_remote_scene(
+			host,
+			editor_interface,
+			ui.global_omeka_url.text.strip_edges(),
+			env_id,
+			remote_name,
+			pwd,
+			dl
+		)
+	else:
+		busy.end_work(false)
+		ui.download_btn.text = "DOWNLOAD"
+		status_changed.emit("Password required")
+		ui_refresh_requested.emit()
 
 
 func _on_inst_rebuild_finished(success: bool, _env: Variant) -> void:

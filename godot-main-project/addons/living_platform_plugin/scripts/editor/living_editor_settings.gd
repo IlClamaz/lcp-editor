@@ -14,6 +14,7 @@ const KEY_GITHUB_REPO := "living_platform/github_repo"
 const DEFAULT_GITHUB_REPO := "IlClamaz/lcp-editor"
 const KEY_ENV_PWD_PREFIX := "living_platform/save_pwd_env_"
 const LEGACY_KEY_ENV_PWD_PREFIX := "curator/save_pwd_env_"
+const KEY_DEFAULT_NEXTCLOUD_PWD := "living_platform/nextcloud_default_pwd"
 
 
 func get_environment(editor_interface: EditorInterface) -> LivingEnvironment:
@@ -60,22 +61,57 @@ func apply_global_url_to_current_scene(editor_interface: EditorInterface, url: S
 	env.OMEKA_BASE_URL = new_url
 
 
-func load_env_password(editor_interface: EditorInterface, env_id: int) -> String:
-	if editor_interface == null or env_id <= 0:
+func load_default_nextcloud_password(editor_interface: EditorInterface) -> String:
+	if editor_interface == null:
 		return ""
+	var es := editor_interface.get_editor_settings()
+	if es.has_setting(KEY_DEFAULT_NEXTCLOUD_PWD):
+		return str(es.get_setting(KEY_DEFAULT_NEXTCLOUD_PWD)).strip_edges()
+	return ""
+
+
+func save_default_nextcloud_password(editor_interface: EditorInterface, pwd: String) -> void:
+	if editor_interface == null:
+		return
+	var es := editor_interface.get_editor_settings()
+	es.set_setting(KEY_DEFAULT_NEXTCLOUD_PWD, pwd.strip_edges())
+
+
+func has_explicit_env_password(editor_interface: EditorInterface, env_id: int) -> bool:
+	if editor_interface == null or env_id <= 0:
+		return false
 	var es := editor_interface.get_editor_settings()
 	for prefix: String in [KEY_ENV_PWD_PREFIX, LEGACY_KEY_ENV_PWD_PREFIX]:
 		var key: String = prefix + str(env_id)
-		if es.has_setting(key):
-			return str(es.get_setting(key))
-	return ""
+		if es.has_setting(key) and str(es.get_setting(key)).strip_edges() != "":
+			return true
+	return false
+
+
+func load_env_password(editor_interface: EditorInterface, env_id: int) -> String:
+	if editor_interface == null:
+		return ""
+	var es := editor_interface.get_editor_settings()
+	if env_id > 0:
+		for prefix: String in [KEY_ENV_PWD_PREFIX, LEGACY_KEY_ENV_PWD_PREFIX]:
+			var key: String = prefix + str(env_id)
+			if es.has_setting(key):
+				var per_env := str(es.get_setting(key)).strip_edges()
+				if per_env != "":
+					return per_env
+	return load_default_nextcloud_password(editor_interface)
 
 
 func save_env_password(editor_interface: EditorInterface, env_id: int, pwd: String) -> void:
 	if editor_interface == null or env_id <= 0:
 		return
 	var es := editor_interface.get_editor_settings()
-	es.set_setting(KEY_ENV_PWD_PREFIX + str(env_id), pwd)
+	es.set_setting(KEY_ENV_PWD_PREFIX + str(env_id), pwd.strip_edges())
+
+
+static func is_auth_error(msg: String) -> bool:
+	var lower := msg.to_lower()
+	return "401" in lower or "unauthorized" in lower
 
 
 func load_show_curator_dock(editor_interface: EditorInterface) -> bool:

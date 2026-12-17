@@ -31,8 +31,12 @@ var pixel_size: float = 0.01
 		if is_inside_tree() and viewport != null:
 			_update_geometries()
 
-##  If the camera goes too far away from the video player, we force pausing it.
-@export var auto_pause_camera_distance: float = 10.0
+## Extension (in meters) of the front trigger area: shows controls on entry, pauses and hides on exit.
+@export_range(0.1, 1000.0, 0.1, "suffix:m") var trigger_area_distance: float = 10.0 :
+	set(v):
+		trigger_area_distance = maxf(v, 0.1)
+		if is_inside_tree() and trigger_collision_shape != null:
+			_update_trigger_area()
 
 # Test button to play the video referenced by the parent media
 @export_tool_button("Play Video") var play_video_btn = play_video
@@ -40,22 +44,31 @@ var pixel_size: float = 0.01
 @export_tool_button("Stop Video") var stop_video_btn = stop_video
 
 
+func _set(property: StringName, value: Variant) -> bool:
+	if property == &"auto_pause_camera_distance":
+		trigger_area_distance = float(value)
+		return true
+	return false
+
+
 func apply_settings(settings: Dictionary) -> void:
-	if settings.has("auto_pause_camera_distance"):
-		auto_pause_camera_distance = float(settings["auto_pause_camera_distance"])
+	if settings.has("trigger_area_distance"):
+		trigger_area_distance = float(settings["trigger_area_distance"])
+	elif settings.has("auto_pause_camera_distance"):
+		trigger_area_distance = float(settings["auto_pause_camera_distance"])
 
 var background: MeshInstance3D = null
 ## This is needed to intercept collisions for ray casting
 var face_collision_shape: CollisionShape3D = null
-## This is needed to trigger collisions with the walking camera
+## This is needed to trigger collisions with the player collider
 var trigger_collision_shape: CollisionShape3D = null
+var _trigger_width: float = 1.0
+var _trigger_height: float = 1.0
 
 const BACKGROUND_THICKNESS_PROP: float = 0.01
 const BACKGROUND_PADDING: float = 0
-## Minimum depth of the trigger for a video
-const TRIGGER_MIN_DEPTH: float = 5.0
 ## Number of segments for the curved plane mesh generation
-const CURVE_SEGMENTS: int = 32 
+const CURVE_SEGMENTS: int = 32
 
 
 ## Number of render frames to wait while the video player starts rendering a video frame on the viewport
@@ -75,6 +88,9 @@ signal pause_toggled
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
+
+	if get("trigger_area_distance") == null:
+		trigger_area_distance = 10.0
 
 	if not Engine.is_editor_hint() or player.stream != null:
 		print("LivingVideo Ready. Stream Info. Type: ", typeof(player.stream), "\tStream: ", player.stream)
@@ -100,21 +116,20 @@ func _ready() -> void:
 		static_body.add_child(background)
 		static_body.add_child(face_collision_shape)
 
-		# Trigger area
+		# Trigger area (detects player PhysicsBody directly)
 		var trigger_body := Area3D.new()
 		trigger_body.name = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_NODE
 		trigger_body.collision_layer = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_LAYER
-		trigger_body.collision_mask = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_LAYER
+		trigger_body.collision_mask = 0
+		trigger_body.set_collision_mask_value(LivingConstants.LIVING_PLAYER_COLLISION_LAYER_INDEX, true)
 		trigger_collision_shape = CollisionShape3D.new()
 		trigger_collision_shape.shape = BoxShape3D.new()
 		trigger_body.add_child(trigger_collision_shape)
 		add_child(trigger_body)
 
-		# Attach event listener to the trigger.
-		# It will call two methods when a camera enters the Trigger area
-		# We want to switch the controls visibility on and off according to camera proximity.
-		trigger_body.area_entered.connect(_on_trigger_area_entered)
-		trigger_body.area_exited.connect(_on_trigger_area_exited)
+		# Switch controls visibility and pause on player enter/exit
+		trigger_body.body_entered.connect(_on_trigger_body_entered)
+		trigger_body.body_exited.connect(_on_trigger_body_exited)
 
 	_update_geometries()
 
@@ -162,40 +177,8 @@ func _recreate_video_player_in_editor() -> void:
 	player.finished.connect(_on_video_finished)
 
 
-## Holds a reference to the scene living camera. Used to check the distance for automatic deactivation.
-var _living_camera: LivingCamera = null
-
-
-func _init_camera_distance_monitor():
-
-	var cameras := get_tree().root.find_children("*", "LivingCamera", true, false)
-	if cameras.size() > 0:
-		_living_camera = cameras[0] as LivingCamera
-
-
-
-func _process(delta: float) -> void:
-
-	if Engine.is_editor_hint():
-		return
-
-	if _living_camera != null:
-
-		var real_cam = _living_camera.get_real_camera_node()
-		if real_cam != null:
-
-			var distance_on_floor = LivingUtils.floor_distance(self.global_position, real_cam.global_position)
-			# print(name, " - ", distance_on_floor)
-
-			# If the camera walks too much away from the video, and it is playing, pause it.
-			if  distance_on_floor > auto_pause_camera_distance:
-				# print("Off camera distance %s for %s --> Pausing video if needed" % [distance_on_floor, self.name])
-				if not self.is_paused():
-					print("Off camera distance %s for %s --> Pausing video." % [distance_on_floor, self.name])
-					self.toggle_pause()
-
 #
-# Video COntrol Objects
+# Video Control Objects
 #
 
 ## Show the player control buttons panel
@@ -208,16 +191,18 @@ func hide_video_control() -> void:
 	controls_panel.visible = false
 
 
-func _on_trigger_area_entered(area: Area3D) -> void:
+func _on_trigger_body_entered(body: Node3D) -> void:
+	if LivingUtils.find_living_camera_for_body(body) == null:
+		return
+	show_video_control()
 
-	if area.name == "CameraFeetArea3D":
-		show_video_control()
 
-
-func _on_trigger_area_exited(area: Area3D) -> void:
-
-	if area.name == "CameraFeetArea3D":
-		hide_video_control()
+func _on_trigger_body_exited(body: Node3D) -> void:
+	if LivingUtils.find_living_camera_for_body(body) == null:
+		return
+	if _is_video_initialized and not is_paused():
+		toggle_pause()
+	hide_video_control()
 
 
 ## Returns true if the player control buttons panel is visible
@@ -354,9 +339,6 @@ func _apply_video_stream(stream) -> void:
 
 		_is_video_initialized = true
 		self.video_initialized.emit()
-
-		if not Engine.is_editor_hint():
-			_init_camera_distance_monitor()
 	else:
 		push_error("Could not load video stream: %s" % video_path)
 
@@ -415,13 +397,9 @@ func _update_geometries():
 			face_collision_shape.position = Vector3.ZERO
 
 	# 4. Trigger Area
-	var trigger_depth = max(background_h, TRIGGER_MIN_DEPTH)
-	if trigger_collision_shape != null and trigger_collision_shape.shape is BoxShape3D:
-		trigger_collision_shape.shape.size = Vector3(background_w, 0.2, trigger_depth)
-		trigger_collision_shape.position = Vector3(0, 0, trigger_depth / 2.0)
-		if is_inside_tree():
-			trigger_collision_shape.global_position.y = 0.1
-			trigger_collision_shape.global_rotation_degrees = Vector3.ZERO
+	_trigger_width = background_w
+	_trigger_height = background_h
+	_update_trigger_area()
 
 	# 5. Control Panel
 	if controls_panel != null:
@@ -431,6 +409,22 @@ func _update_geometries():
 		var native_width = LivingUtils.get_node_aabb(controls_panel).size.x
 		var s = (w * CONTROL_PANEL_H_PROP) / native_width if native_width > 0.0 else 1.0
 		controls_panel.scale = Vector3(s, s, s)
+
+
+func _update_trigger_area() -> void:
+	var raw_w: Variant = get("_trigger_width")
+	var raw_h: Variant = get("_trigger_height")
+	var raw_d: Variant = get("trigger_area_distance")
+	var w: float = 1.0 if raw_w == null else float(raw_w)
+	var h: float = 1.0 if raw_h == null else float(raw_h)
+	var d: float = 10.0 if raw_d == null else maxf(float(raw_d), 0.1)
+	LivingUtils.configure_front_trigger_box(
+		self,
+		trigger_collision_shape,
+		w,
+		h,
+		d
+	)
 
 
 # ----------------------------------------------------------------------

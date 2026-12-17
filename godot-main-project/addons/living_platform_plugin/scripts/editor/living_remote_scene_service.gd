@@ -144,8 +144,12 @@ func fetch_remote_scenes_for_env(host: Node, base_url: String, env_id: int, pwd:
 		fetch_finished.emit(true, list, "Query completed")
 	, CONNECT_ONE_SHOT)
 
-	_direct_scene_list_error.connect(func(_reason):
-		fetch_finished.emit(false, [], "Connection error")
+	_direct_scene_list_error.connect(func(reason):
+		var err_txt := str(reason)
+		if LivingEditorSettings.is_auth_error(err_txt):
+			fetch_finished.emit(false, [], "Authentication required (401)")
+		else:
+			fetch_finished.emit(false, [], "Connection error: %s" % err_txt)
 	, CONNECT_ONE_SHOT)
 
 	var lister := HTTPLister.new(

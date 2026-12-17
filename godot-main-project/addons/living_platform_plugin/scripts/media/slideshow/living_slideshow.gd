@@ -79,14 +79,12 @@ var _frame_model: Living3DModel = null
 
 var background: MeshInstance3D = null
 var face_collision_shape: CollisionShape3D = null
-var trigger_collision_shape: CollisionShape3D = null
 var grab_zone_collision_shape: CollisionShape3D = null
 
 const CURVE_SEGMENTS := 32
 const BASE_PANEL_SIZE := Vector2(2.0, 2.0)
 const BASE_VIEWPORT_SIZE := Vector2i(1024, 1024)
 const BACKGROUND_THICKNESS_PROP := 0.01
-const TRIGGER_MIN_DEPTH := 5.0
 const FRAME_NODE_NAME := "LivingSlideShowFrame"
 
 
@@ -367,13 +365,6 @@ func _update_collisions(panel_size: Vector2) -> void:
 		box.size = Vector3(panel_size.x, panel_size.y, depth)
 		background.position = Vector3(0.0, 0.0, -1.01 * depth / 2.0)
 
-	if trigger_collision_shape != null:
-		var trigger_depth := maxf(panel_size.y / 2.0, TRIGGER_MIN_DEPTH)
-		_set_box_shape(trigger_collision_shape, Vector3(panel_size.x, 0.2, trigger_depth))
-		trigger_collision_shape.position = Vector3(0.0, 0.0, trigger_depth / 2.0)
-		if is_inside_tree():
-			trigger_collision_shape.global_position.y = 0.1
-
 	if grab_zone_collision_shape != null:
 		var panel_aabb := mesh.get_aabb() if mesh != null else AABB(
 			Vector3(-panel_size.x * 0.5, -panel_size.y * 0.5, 0.0),
@@ -423,14 +414,6 @@ func _ensure_collision_nodes() -> void:
 	face_body.add_child(background)
 	face_body.add_child(face_collision_shape)
 	add_child(face_body)
-
-	var trigger_body := StaticBody3D.new()
-	trigger_body.name = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_NODE
-	trigger_body.collision_layer = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_LAYER
-	trigger_body.collision_mask = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_LAYER
-	trigger_collision_shape = CollisionShape3D.new()
-	trigger_body.add_child(trigger_collision_shape)
-	add_child(trigger_body)
 
 	var grab_body := StaticBody3D.new()
 	grab_body.name = "GrabZone"

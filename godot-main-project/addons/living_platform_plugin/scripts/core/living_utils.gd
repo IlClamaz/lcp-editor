@@ -162,6 +162,60 @@ static func get_object_trigger_info(obj: Node3D) -> MeshInstance3D:
 	return trigger_mesh
 
 
+## Walks up from a player physics body to find the owning LivingCamera, or null.
+static func find_living_camera_for_body(body: Node) -> LivingCamera:
+	if not (body is PhysicsBody3D):
+		return null
+	var cursor := body.get_parent()
+	while cursor != null:
+		if cursor is LivingCamera:
+			return cursor as LivingCamera
+		cursor = cursor.get_parent()
+	return null
+
+
+## Configures a floor-reaching BoxShape3D trigger in front (+Z) of a media node
+## without hardcoding world Y = 0.
+static func configure_front_trigger_box(
+		owner_node: Node3D,
+		trigger_shape: CollisionShape3D,
+		width: float,
+		height: float,
+		depth: float,
+		downward_reach: float = 10.0) -> void:
+	if trigger_shape == null:
+		return
+
+	var box_shape := trigger_shape.shape as BoxShape3D
+	if box_shape == null:
+		box_shape = BoxShape3D.new()
+		trigger_shape.shape = box_shape
+
+	var world_w := maxf(width, 0.01)
+	var world_h := maxf(height, 0.01)
+	var world_depth := maxf(depth, 0.01)
+	if owner_node != null and owner_node.is_inside_tree():
+		var owner_scale := owner_node.global_transform.basis.get_scale()
+		world_w *= absf(owner_scale.x)
+		world_h *= absf(owner_scale.y)
+
+	var effective_reach := maxf(world_h * 0.5 + 8.0, downward_reach)
+	box_shape.size = Vector3(world_w, world_h + effective_reach, world_depth)
+	var local_offset := Vector3(0.0, -effective_reach * 0.5, world_depth * 0.5)
+
+	if owner_node != null and owner_node.is_inside_tree() and trigger_shape.is_inside_tree():
+		var fwd := owner_node.global_transform.basis.z
+		fwd.y = 0.0
+		var upright_basis := Basis.IDENTITY
+		if fwd.length_squared() >= 0.0001:
+			fwd = fwd.normalized()
+			upright_basis = Basis(Vector3.UP, atan2(fwd.x, fwd.z))
+		trigger_shape.global_basis = upright_basis
+		trigger_shape.global_position = owner_node.global_position + upright_basis * local_offset
+	else:
+		trigger_shape.position = local_offset
+
+
 #
 #
 #
@@ -235,6 +289,13 @@ static func get_most_recent_scene(environment_id: int) -> String:
 
 
 static func _scene_root_environment_id(scene_path: String) -> int:
+	# Parse the .tscn root node header directly so we don't load every scene in the
+	# folder (slow, and fails if an unrelated scene has missing external scripts).
+	var text_result := _read_tscn_root_item_id(scene_path)
+	if text_result.get("ok", false):
+		return int(text_result.get("item_id", -1))
+
+	# Fallback for exported builds where .tscn text files may be remapped to binary.
 	var packed := load(scene_path) as PackedScene
 	if packed == null:
 		return -1
@@ -249,6 +310,35 @@ static func _scene_root_environment_id(scene_path: String) -> int:
 		return -1
 
 	return -1
+
+
+static func _read_tscn_root_item_id(scene_path: String) -> Dictionary:
+	if not scene_path.ends_with(".tscn") or not FileAccess.file_exists(scene_path):
+		return {"ok": false, "item_id": -1}
+
+	var file := FileAccess.open(scene_path, FileAccess.READ)
+	if file == null:
+		return {"ok": false, "item_id": -1}
+
+	var in_root_node := false
+	while not file.eof_reached():
+		var line := file.get_line().strip_edges()
+		if not in_root_node:
+			if line.begins_with("[node "):
+				in_root_node = true
+			continue
+
+		if line.begins_with("[node ") or line.begins_with("[connection ") or line.begins_with("[editable "):
+			return {"ok": true, "item_id": -1}
+
+		if line.begins_with("item_id"):
+			var eq_idx := line.find("=")
+			if eq_idx != -1 and line.substr(0, eq_idx).strip_edges() == "item_id":
+				var val_str := line.substr(eq_idx + 1).strip_edges()
+				if val_str.is_valid_int():
+					return {"ok": true, "item_id": val_str.to_int()}
+
+	return {"ok": in_root_node, "item_id": -1}
 
 
 ## Returns the unscaled base size in meters of [param root] from its Volume AABB

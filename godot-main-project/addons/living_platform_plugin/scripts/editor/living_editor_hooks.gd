@@ -92,6 +92,13 @@ func _on_selection_changed() -> void:
 		_track_selected_node(null)
 		return
 
+	if n is LivingAnimationAnchor or n is LivingAnimationPath:
+		var host_item: LivingItem = _find_parent_living_item(n)
+		if host_item != null and (host_item == env or env.is_ancestor_of(host_item)):
+			editor_env_selection_changed.emit(host_item)
+			_track_selected_node(null)
+			return
+
 	if not (n is LivingItem):
 		editor_env_selection_changed.emit(null)
 		_track_selected_node(null)
@@ -103,6 +110,15 @@ func _on_selection_changed() -> void:
 
 	editor_env_selection_changed.emit(n)
 	_track_selected_node(n as Node3D if n is Node3D else null)
+
+
+func _find_parent_living_item(n: Node) -> LivingItem:
+	var p := n.get_parent()
+	while p != null:
+		if p is LivingItem:
+			return p as LivingItem
+		p = p.get_parent()
+	return null
 
 
 func clear_editor_selection() -> void:

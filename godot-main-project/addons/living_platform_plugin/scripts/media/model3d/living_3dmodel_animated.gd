@@ -4,6 +4,8 @@ class_name Living3DModelAnimated
 
 enum State { IDLE, WALKING }
 
+const SYNC_BARRIER_META := "_living_anim_sync_barriers"
+
 @export var model_path: String = ""
 @export var move_speed: float = 2
 @export var random_poses_playing: bool = true
@@ -22,19 +24,43 @@ var walk_anim: String = ""
 var idle_anim: String = ""
 var pose_anims: Array[String]
 
+# --- CONFIGURAZIONE COMPORTAMENTO (da Living3DModelAnimatedObject) ---
+var behavior_mode: int = 0 # 0=AUTONOMOUS, 1=SINGLE_CLIP, 2=CHOREOGRAPHY
+var autonomous_path_name: String = ""
+var wander_radius: float = 3.0
+var path_target_mode: int = 0
+var path_traversal_mode: int = 0
+var single_clip_name: String = ""
+var single_clip_loop: bool = true
+var single_clip_motion_type: int = 0
+var single_clip_approach: int = 0
+var single_clip_anchor_name: String = ""
+var single_clip_path_name: String = ""
+var choreography_steps: Array = []
+var loop_choreography: bool = false
+var choreography_end_idle: bool = true
+
 # --- VARIABILI FISICA E SCHIVATA ---
 var current_state: State = State.IDLE
 var target_pos: Vector3 = Vector3.ZERO
 var current_speed: float = 2.5
 var current_nudge: Vector3 = Vector3.ZERO
+var _choreo_physics_disabled: bool = false
+var _walk_follow_target_y: bool = false
 
-# --- VARIABILI AI AUTONOMA ---
+# --- VARIABILI AI AUTONOMA & COREOGRAFIA ---
 var _ai_routine_active: bool = false
+var _choreo_run_id: int = 0
+var _active_sync_group: String = ""
 var _initialized: bool = false
+var _home_world_pos: Vector3 = Vector3.ZERO
+var _path_spawn_state: Dictionary = {}
 # -----------------------------------
 
 
 func apply_settings(settings: Dictionary) -> void:
+	if settings.has("behavior_mode"):
+		behavior_mode = int(settings["behavior_mode"])
 	if settings.has("move_speed"):
 		move_speed = float(settings["move_speed"])
 		current_speed = move_speed
@@ -44,12 +70,38 @@ func apply_settings(settings: Dictionary) -> void:
 		moving = bool(settings["moving"])
 	if settings.has("random_spawn"):
 		random_spawn = bool(settings["random_spawn"])
+	if settings.has("autonomous_path_name"):
+		autonomous_path_name = str(settings["autonomous_path_name"])
+	if settings.has("wander_radius"):
+		wander_radius = maxf(0.0, float(settings["wander_radius"]))
+	if settings.has("path_target_mode"):
+		path_target_mode = int(settings["path_target_mode"])
+	if settings.has("path_traversal_mode"):
+		path_traversal_mode = int(settings["path_traversal_mode"])
 	if settings.has("extra_pose_chain_chance"):
 		extra_pose_chain_chance = float(settings["extra_pose_chain_chance"])
 	if settings.has("extra_pose_chain_min"):
 		extra_pose_chain_min = int(settings["extra_pose_chain_min"])
 	if settings.has("extra_pose_chain_max"):
 		extra_pose_chain_max = int(settings["extra_pose_chain_max"])
+	if settings.has("single_clip_name"):
+		single_clip_name = str(settings["single_clip_name"])
+	if settings.has("single_clip_loop"):
+		single_clip_loop = bool(settings["single_clip_loop"])
+	if settings.has("single_clip_motion_type"):
+		single_clip_motion_type = int(settings["single_clip_motion_type"])
+	if settings.has("single_clip_approach"):
+		single_clip_approach = int(settings["single_clip_approach"])
+	if settings.has("single_clip_anchor_name"):
+		single_clip_anchor_name = str(settings["single_clip_anchor_name"])
+	if settings.has("single_clip_path_name"):
+		single_clip_path_name = str(settings["single_clip_path_name"])
+	if settings.has("choreography_steps"):
+		choreography_steps = settings["choreography_steps"]
+	if settings.has("loop_choreography"):
+		loop_choreography = bool(settings["loop_choreography"])
+	if settings.has("choreography_end_idle"):
+		choreography_end_idle = bool(settings["choreography_end_idle"])
 
 func _ready() -> void:
 	var scene_root := load_model()
@@ -70,14 +122,13 @@ func _ready() -> void:
 		if pose_anims.size() == 0:
 			print("No pose animations found, autonomous behavior will be limited to movement only.")
 
+	var parent_obj := get_parent()
+	if parent_obj != null and parent_obj.has_method("build_animated_settings"):
+		apply_settings(parent_obj.build_animated_settings())
+
 	if not Engine.is_editor_hint():
-		# Spawn iniziale casuale nell'intorno dello zero (-8m, +8m) su X/Z.
-		if random_spawn:
-			global_position = Vector3(
-				randf_range(-6.0, 6.0),
-				global_position.y,
-				randf_range(-6.0, 6.0)
-			)
+		add_to_group("living_animated_bodies")
+		_apply_autonomous_spawn()
 
 		# 1. CREIAMO IL COLLIDER DINAMICAMENTE
 		var collider = CollisionShape3D.new()
@@ -90,10 +141,7 @@ func _ready() -> void:
 		add_child(collider)
 
 		current_speed = move_speed
-
-		# Avvia l'AI solo se richiesto
-		if random_poses_playing or moving:
-			start_autonomous_behavior()
+		_start_configured_behavior()
 
 	_initialized = true
 
@@ -103,6 +151,7 @@ func _enter_tree() -> void:
 
 func _exit_tree() -> void:
 	stop_autonomous_behavior()
+	_release_sync_registration()
 
 ## Ripristina movimento, animazione e AI come al primo ingresso in scena.
 func reset_runtime_state() -> void:
@@ -110,24 +159,27 @@ func reset_runtime_state() -> void:
 		return
 
 	stop_autonomous_behavior()
+	transform = Transform3D.IDENTITY
+	_apply_autonomous_spawn()
 	velocity = Vector3.ZERO
 	current_state = State.IDLE
 	current_speed = move_speed
 	current_nudge = Vector3.ZERO
 	target_pos = global_position
-	scale = Vector3.ONE
+	_set_choreo_physics(true)
 
 	if ap and idle_anim != "" and ap.has_animation(idle_anim):
 		var anim_data: Animation = ap.get_animation(idle_anim)
 		anim_data.loop_mode = Animation.LOOP_LINEAR
-		ap.play(idle_anim, 0.5)
+		ap.speed_scale = 1.0
+		ap.play(idle_anim, 0.2)
 
-	if random_poses_playing or moving:
-		start_autonomous_behavior()
+	_start_configured_behavior()
 
 
 func _physics_process(delta: float) -> void:
-	if Engine.is_editor_hint(): return
+	if Engine.is_editor_hint() or _choreo_physics_disabled:
+		return
 
 	if current_state == State.IDLE:
 		# Rallenta dolcemente fino a fermarsi
@@ -136,8 +188,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# --- LOGICA DI MOVIMENTO E SCHIVATA ---
-	var direction: Vector3    = global_position.direction_to(target_pos)
-	var target_speed: float   = move_speed
+	var flat_pos := Vector3(global_position.x, 0.0, global_position.z)
+	var flat_target := Vector3(target_pos.x, 0.0, target_pos.z)
+	var direction: Vector3 = flat_pos.direction_to(flat_target) if flat_pos.distance_to(flat_target) > 0.001 else Vector3.ZERO
+	var target_speed: float = move_speed
 	var target_nudge: Vector3 = Vector3.ZERO
 
 	for i in range(get_slide_collision_count()):
@@ -158,6 +212,13 @@ func _physics_process(delta: float) -> void:
 		ap.speed_scale = current_speed / move_speed
 
 	velocity = (direction * current_speed) + current_nudge
+	if _walk_follow_target_y:
+		var dist_xz := flat_pos.distance_to(flat_target)
+		if dist_xz > 0.02 and current_speed > 0.01:
+			var time_left := dist_xz / current_speed
+			velocity.y = (target_pos.y - global_position.y) / maxf(time_left, delta)
+		else:
+			velocity.y = 0.0
 	move_and_slide()
 
 
@@ -166,24 +227,28 @@ func _physics_process(delta: float) -> void:
 # ========================================
 
 ## Comanda al character di camminare verso una coordinata precisa
-func move_to(target: Vector3) -> void:
+func move_to(target: Vector3, follow_y: bool = false) -> void:
 	if not is_inside_tree():
 		return
 
-	target_pos = Vector3(target.x, global_position.y, target.z)
+	_walk_follow_target_y = follow_y
+	target_pos = target if follow_y else Vector3(target.x, global_position.y, target.z)
 
-	if global_position.distance_to(target_pos) > 0.1:
-		look_at(target_pos, Vector3.UP)
+	var look_target := Vector3(target_pos.x, global_position.y, target_pos.z)
+	if Vector3(global_position.x, 0.0, global_position.z).distance_to(Vector3(look_target.x, 0.0, look_target.z)) > 0.05:
+		look_at(look_target, Vector3.UP)
 
 	if walk_anim != "" and ap:
 		var w_data: Animation = ap.get_animation(walk_anim)
 		w_data.loop_mode = Animation.LOOP_LINEAR
-		ap.play(walk_anim, 0.5)
+		if ap.current_animation != walk_anim or not ap.is_playing():
+			ap.play(walk_anim, 0.25)
 
 	current_state = State.WALKING
 
 ## Comanda al character di fermarsi sul posto
 func stop_movement() -> void:
+	_walk_follow_target_y = false
 	current_state = State.IDLE
 	if ap and walk_anim != "" and ap.current_animation == walk_anim:
 		ap.stop()
@@ -236,8 +301,19 @@ func play_idle_pose(loop: bool = true) -> bool:
 
 
 # ========================================
-# API - LOGICA AUTONOMA (IL "CERVELLO")
+# API - LOGICA AUTONOMA E COREOGRAFIE
 # ========================================
+
+func _start_configured_behavior() -> void:
+	match behavior_mode:
+		0: # AUTONOMOUS
+			if random_poses_playing or moving:
+				start_autonomous_behavior()
+		1: # SINGLE_CLIP
+			_start_single_clip_routine()
+		2: # CHOREOGRAPHY
+			_start_choreography_routine()
+
 
 ## Accende l'Intelligenza Artificiale che fa girovagare il character
 func start_autonomous_behavior() -> void:
@@ -245,18 +321,166 @@ func start_autonomous_behavior() -> void:
 	_ai_routine_active = true
 	_autonomous_routine()
 
-## Spegne l'Intelligenza Artificiale
+## Spegne l'Intelligenza Artificiale e qualsiasi coreografia attiva
 func stop_autonomous_behavior() -> void:
 	_ai_routine_active = false
+	_choreo_run_id += 1
+	_release_sync_registration()
 	stop_movement()
+
+
+func _start_single_clip_routine() -> void:
+	if single_clip_name.strip_edges() == "":
+		return
+	_choreo_run_id += 1
+	var run_id := _choreo_run_id
+	var step := LivingAnimationStep.new()
+	step.anim_name = single_clip_name
+	step.loop = single_clip_loop
+	step.motion_type = single_clip_motion_type as LivingAnimationStep.MotionType
+	step.approach = single_clip_approach as LivingAnimationStep.ApproachMode
+	step.anchor_node_name = single_clip_anchor_name
+	step.path_node_name = single_clip_path_name
+	_run_steps_async([step], false, not single_clip_loop, run_id)
+
+
+func _start_choreography_routine() -> void:
+	if choreography_steps.is_empty():
+		return
+	_choreo_run_id += 1
+	var run_id := _choreo_run_id
+	_run_steps_async(choreography_steps, loop_choreography, choreography_end_idle, run_id)
+
+
+func _run_steps_async(steps: Array, should_loop: bool, end_in_idle: bool, run_id: int) -> void:
+	await get_tree().process_frame
+	while is_inside_tree() and _choreo_run_id == run_id:
+		for raw_step in steps:
+			if not is_inside_tree() or _choreo_run_id != run_id:
+				return
+			var step := raw_step as LivingAnimationStep
+			if step == null or step.anim_name.strip_edges() == "":
+				continue
+			var looped_forever := await _execute_step(step, run_id)
+			if looped_forever or not is_inside_tree() or _choreo_run_id != run_id:
+				return
+		if not should_loop:
+			break
+
+	if is_inside_tree() and _choreo_run_id == run_id and end_in_idle:
+		_play_clip_direct(idle_anim, 0.2, true, 1.0)
+
+
+func _execute_step(step: LivingAnimationStep, run_id: int) -> bool:
+	var anchor := _resolve_anchor(step.anchor_node_name)
+	var path_node := _resolve_path(step.path_node_name)
+	var is_non_in_place := step.motion_type == LivingAnimationStep.MotionType.NON_IN_PLACE
+
+	var target_tf := global_transform
+	var has_anchor := anchor != null
+	if has_anchor:
+		var anchor_tf := anchor.get_yaw_transform()
+		if is_non_in_place:
+			target_tf = _compute_clip_entry_transform(step.anim_name, anchor_tf)
+		else:
+			target_tf = anchor_tf
+
+	# 1. Approach
+	if step.approach == LivingAnimationStep.ApproachMode.WALK_PATH and path_node != null:
+		await _walk_path_node(path_node, false, run_id)
+		if not is_inside_tree() or _choreo_run_id != run_id:
+			return false
+		if has_anchor:
+			await _walk_to_point(target_tf.origin, 0.14, true, run_id)
+	elif step.approach == LivingAnimationStep.ApproachMode.WALK_DIRECT and has_anchor:
+		await _walk_to_point(target_tf.origin, 0.14, true, run_id)
+
+	if not is_inside_tree() or _choreo_run_id != run_id:
+		return false
+
+	# 2. Align cleanly onto entry transform
+	if has_anchor and (step.approach != LivingAnimationStep.ApproachMode.NONE or is_non_in_place):
+		await _align_to_transform(target_tf, 0.25, run_id)
+		if not is_inside_tree() or _choreo_run_id != run_id:
+			return false
+
+	# 3. Optional multi-character sync barrier
+	if step.sync_group.strip_edges() != "":
+		await _await_sync_group(step.sync_group.strip_edges(), run_id)
+		if not is_inside_tree() or _choreo_run_id != run_id:
+			return false
+
+	# 4. Play animation clip
+	if not ap or not ap.has_animation(step.anim_name):
+		push_warning("Living3DModelAnimated: animation '%s' not found on %s" % [step.anim_name, name])
+		return false
+
+	var blend := step.blend_in
+	if is_non_in_place:
+		_set_choreo_physics(false)
+		if has_anchor:
+			var anchor_yaw_tf := anchor.get_yaw_transform()
+			# If clip starts with a Root offset from anchor (e.g. pas_de_deux), swap at blend 0.0
+			# so the neutral lead-in matches the aligned pose without sliding.
+			if not target_tf.origin.is_equal_approx(anchor_yaw_tf.origin):
+				blend = 0.0
+			global_transform = anchor_yaw_tf
+
+	_play_clip_direct(step.anim_name, blend, step.loop, step.speed_scale)
+	if step.loop:
+		return true
+
+	while is_inside_tree() and _choreo_run_id == run_id:
+		if ap == null or not ap.is_playing() or ap.current_animation != step.anim_name:
+			break
+		await get_tree().process_frame
+
+	if not is_inside_tree() or _choreo_run_id != run_id:
+		return false
+
+	# 5. Consolidate arrival for non-in-place clips (zero snap-back)
+	if is_non_in_place:
+		_consolidate_root_arrival()
+		_set_choreo_physics(true)
+		if idle_anim != "" and ap and ap.has_animation(idle_anim):
+			_play_clip_direct(idle_anim, 0.0, true, 1.0)
+
+	if step.hold_after_sec > 0.0:
+		if idle_anim != "" and ap and ap.has_animation(idle_anim) and ap.current_animation != idle_anim:
+			_play_clip_direct(idle_anim, 0.2, true, 1.0)
+		await get_tree().create_timer(step.hold_after_sec).timeout
+
+	return false
+
+
+func _apply_autonomous_spawn() -> void:
+	_home_world_pos = global_position
+	_path_spawn_state.clear()
+	if behavior_mode != 0 or not random_spawn:
+		return
+	var path_node := _resolve_path(autonomous_path_name)
+	if path_node != null and path_node.curve != null and path_node.curve.point_count >= 1:
+		var nodes_only := path_target_mode == 1 or (path_target_mode == 0 and path_traversal_mode == 1)
+		var pose := path_node.get_random_spawn_pose(nodes_only)
+		if not pose.is_empty():
+			global_position = pose["position"]
+			global_rotation = Vector3(0.0, float(pose["yaw"]), 0.0)
+			_path_spawn_state["offset"] = pose["offset"]
+			if int(pose["node_index"]) >= 0:
+				_path_spawn_state["node_idx"] = pose["node_index"]
+	elif wander_radius > 0.05:
+		global_position = LivingAnimationPath.pick_random_point_in_radius(_home_world_pos, wander_radius)
+
 
 ## Il ciclo vitale dell'AI aggiornato per differenziare i comportamenti
 func _autonomous_routine() -> void:
+	var path_node := _resolve_path(autonomous_path_name)
+	var path_state := _path_spawn_state.duplicate()
+
 	while is_inside_tree() and _ai_routine_active:
 
 		# --- COMPORTAMENTO 1: POSE SUL POSTO ---
 		if random_poses_playing:
-			# Il personaggio esegue una posa e aspetta che finisca
 			var duration: float = play_random_pose()
 			await get_tree().create_timer(duration).timeout
 			if not is_inside_tree() or not _ai_routine_active:
@@ -278,27 +502,302 @@ func _autonomous_routine() -> void:
 
 			if not is_inside_tree() or not _ai_routine_active:
 				break
-			if not is_inside_tree():
-				break
-			# Calcola un punto a caso nel raggio di 8 metri
-			var random_target: Vector3 = Vector3(randf_range(-4, 4), global_position.y, randf_range(-8, 8))
-			move_to(random_target)
 
-			# Aspetta di arrivare a destinazione prima di fare altro
-			while current_state == State.WALKING and _ai_routine_active:
-				if not is_inside_tree():
-					break
-				await get_tree().physics_frame	
+			path_node = _resolve_path(autonomous_path_name)
+			if path_node != null and path_node.curve != null and path_node.curve.point_count >= 2:
+				var waypoints := path_node.next_autonomous_leg(
+					path_state,
+					path_target_mode,
+					path_traversal_mode,
+					global_position,
+					0.5
+				)
+				await _walk_waypoints_ai(waypoints)
+			elif wander_radius > 0.05:
+				var random_target := LivingAnimationPath.pick_random_point_in_radius(_home_world_pos, wander_radius)
+				move_to(random_target)
+
+				while current_state == State.WALKING and _ai_routine_active:
+					if not is_inside_tree():
+						break
+					await get_tree().physics_frame
+					if not is_inside_tree() or not _ai_routine_active:
+						break
+					if Vector2(global_position.x - target_pos.x, global_position.z - target_pos.z).length() < 0.2:
+						stop_movement()
+						break
+			else:
+				await get_tree().create_timer(1.0).timeout
 				if not is_inside_tree() or not _ai_routine_active:
 					break
-				if global_position.distance_to(target_pos) < 0.2:
-					stop_movement()
-					break
 		else:
-			# Se non deve muoversi, aggiungiamo una piccola pausa tra una posa e l'altra
 			await get_tree().create_timer(1.0).timeout
 			if not is_inside_tree() or not _ai_routine_active:
 				break
+
+
+func _walk_path_node_ai(path_node: LivingAnimationPath, reverse: bool) -> void:
+	var waypoints := path_node.get_world_waypoints(0.5)
+	if reverse:
+		waypoints.reverse()
+	await _walk_waypoints_ai(waypoints)
+
+
+func _walk_waypoints_ai(waypoints: PackedVector3Array) -> void:
+	if waypoints.is_empty():
+		return
+	var last_idx := waypoints.size() - 1
+	for idx in range(waypoints.size()):
+		if not is_inside_tree() or not _ai_routine_active:
+			return
+		var wp: Vector3 = waypoints[idx]
+		var tol := 0.22 if idx != last_idx else 0.16
+		move_to(wp, true)
+		while current_state == State.WALKING and _ai_routine_active:
+			if not is_inside_tree():
+				return
+			await get_tree().physics_frame
+			if not is_inside_tree() or not _ai_routine_active:
+				return
+			if Vector2(global_position.x - wp.x, global_position.z - wp.z).length() < tol:
+				break
+	stop_movement()
+
+
+func _walk_path_node(path_node: LivingAnimationPath, reverse: bool, run_id: int) -> void:
+	var waypoints := path_node.get_world_waypoints(0.5)
+	if waypoints.is_empty():
+		return
+	var indices := range(waypoints.size())
+	if reverse:
+		indices.reverse()
+	for idx in indices:
+		if not is_inside_tree() or _choreo_run_id != run_id:
+			return
+		var wp: Vector3 = waypoints[idx]
+		var tol := 0.25 if idx != indices[-1] else 0.14
+		await _walk_to_point(wp, tol, true, run_id)
+	stop_movement()
+
+
+func _walk_to_point(world_pt: Vector3, tolerance: float, follow_y: bool, run_id: int) -> void:
+	var flat_dist := Vector2(global_position.x - world_pt.x, global_position.z - world_pt.z).length()
+	if flat_dist <= tolerance:
+		return
+	move_to(world_pt, follow_y)
+	while is_inside_tree() and _choreo_run_id == run_id and current_state == State.WALKING:
+		await get_tree().physics_frame
+		if not is_inside_tree() or _choreo_run_id != run_id:
+			return
+		flat_dist = Vector2(global_position.x - world_pt.x, global_position.z - world_pt.z).length()
+		if flat_dist <= tolerance:
+			stop_movement()
+			return
+
+
+func _align_to_transform(target_tf: Transform3D, duration: float, run_id: int) -> void:
+	stop_movement()
+	if idle_anim != "" and ap and ap.has_animation(idle_anim):
+		_play_clip_direct(idle_anim, 0.2, true, 1.0)
+	var target_yaw := _extract_yaw(target_tf.basis)
+	var start_yaw := global_rotation.y
+	var yaw_diff := wrapf(target_yaw - start_yaw, -PI, PI)
+
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(self, "global_position", target_tf.origin, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_property(self, "global_rotation:y", start_yaw + yaw_diff, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	await tween.finished
+	if _choreo_run_id != run_id:
+		return
+
+
+func _consolidate_root_arrival() -> void:
+	if not ap or not ap.get_parent():
+		return
+	var skel := _find_model_skeleton(ap.get_parent())
+	if skel == null:
+		return
+	var root_idx := skel.find_bone("Root")
+	if root_idx == -1:
+		root_idx = skel.find_bone("root")
+	if root_idx != -1:
+		var bone_world: Transform3D = skel.global_transform * skel.get_bone_global_pose(root_idx)
+		var pose_yaw_delta: float = skel.get_bone_pose_rotation(root_idx).get_euler().y
+		global_position = bone_world.origin
+		global_rotation = Vector3(0.0, global_rotation.y + pose_yaw_delta, 0.0)
+		return
+
+	# Fallback for Mixamo-style rigs without a Root bone: project Hips XZ onto floor
+	# and apply large elevation deltas (e.g. descending stairs).
+	for hips_name in ["Hips", "mixamorig_Hips", "Pelvis"]:
+		var hips_idx := skel.find_bone(hips_name)
+		if hips_idx != -1:
+			var hips_world: Transform3D = skel.global_transform * skel.get_bone_global_pose(hips_idx)
+			var hips_rest_y := skel.get_bone_rest(hips_idx).origin.y
+			var hips_local_y := skel.get_bone_global_pose(hips_idx).origin.y
+			var delta_y := (hips_local_y - hips_rest_y) * skel.global_transform.basis.get_scale().y
+			var next_y := global_position.y + delta_y if absf(delta_y) > 0.2 else global_position.y
+			global_position = Vector3(hips_world.origin.x, next_y, hips_world.origin.z)
+			return
+
+
+func _compute_clip_entry_transform(anim_name: String, anchor_yaw_tf: Transform3D) -> Transform3D:
+	if ap == null or not ap.has_animation(anim_name):
+		return anchor_yaw_tf
+	var anim := ap.get_animation(anim_name)
+	var pos_t0 := Vector3.ZERO
+	var rot_t0 := Quaternion.IDENTITY
+	var found_root := false
+
+	for i in range(anim.get_track_count()):
+		var path_str := str(anim.track_get_path(i))
+		if not (path_str.ends_with(":Root") or path_str.ends_with(":root")):
+			continue
+		found_root = true
+		if anim.track_get_type(i) == Animation.TYPE_POSITION_3D:
+			pos_t0 = anim.position_track_interpolate(i, 0.0)
+		elif anim.track_get_type(i) == Animation.TYPE_ROTATION_3D:
+			rot_t0 = anim.rotation_track_interpolate(i, 0.0)
+
+	var scene_root := ap.get_parent() as Node3D
+	if not found_root:
+		var hips_pos := Vector3.ZERO
+		var hips_rot := Quaternion.IDENTITY
+		var found_hips := false
+		var matched_hips_name := ""
+		for i in range(anim.get_track_count()):
+			var path_str := str(anim.track_get_path(i))
+			for hname in ["Hips", "mixamorig_Hips", "Pelvis"]:
+				if path_str.ends_with(":" + hname):
+					found_hips = true
+					matched_hips_name = hname
+					if anim.track_get_type(i) == Animation.TYPE_POSITION_3D:
+						hips_pos = anim.position_track_interpolate(i, 0.0)
+					elif anim.track_get_type(i) == Animation.TYPE_ROTATION_3D:
+						hips_rot = anim.rotation_track_interpolate(i, 0.0)
+		if not found_hips:
+			return anchor_yaw_tf
+		pos_t0 = Vector3(hips_pos.x, 0.0, hips_pos.z)
+		var skel := _find_model_skeleton(scene_root) if scene_root else null
+		if skel != null:
+			var hips_idx := skel.find_bone(matched_hips_name)
+			if hips_idx != -1:
+				var rest_fwd := skel.get_bone_rest(hips_idx).basis.z
+				var pose_fwd := Basis(hips_rot).z
+				var yaw_delta := wrapf(atan2(pose_fwd.x, pose_fwd.z) - atan2(rest_fwd.x, rest_fwd.z), -PI, PI)
+				rot_t0 = Quaternion(Vector3.UP, yaw_delta)
+
+	var in_body_space: Transform3D
+	if scene_root:
+		var rot_body: Basis = scene_root.transform.basis * Basis(rot_t0) * scene_root.transform.basis.inverse()
+		in_body_space = Transform3D(rot_body, scene_root.transform * pos_t0)
+	else:
+		in_body_space = Transform3D(Basis(rot_t0), pos_t0)
+	return anchor_yaw_tf * in_body_space
+
+
+func _await_sync_group(group_id: String, run_id: int) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var expected := 0
+	for n in tree.get_nodes_in_group("living_animated_bodies"):
+		if n is Living3DModelAnimated and (n as Living3DModelAnimated)._has_sync_group(group_id):
+			expected += 1
+	if expected <= 1:
+		return
+
+	var barriers: Dictionary = tree.get_meta(SYNC_BARRIER_META, {})
+	if not barriers.has(group_id):
+		barriers[group_id] = {"ready": [], "released": false}
+	var entry: Dictionary = barriers[group_id]
+	if bool(entry.get("released", false)):
+		# Previous round completed; start fresh barrier
+		entry = {"ready": [], "released": false}
+		barriers[group_id] = entry
+
+	_active_sync_group = group_id
+	var ready_arr: Array = entry["ready"]
+	var my_id := get_instance_id()
+	if not ready_arr.has(my_id):
+		ready_arr.append(my_id)
+	tree.set_meta(SYNC_BARRIER_META, barriers)
+
+	if idle_anim != "" and ap and ap.has_animation(idle_anim):
+		_play_clip_direct(idle_anim, 0.2, true, 1.0)
+
+	if ready_arr.size() >= expected:
+		entry["released"] = true
+		_active_sync_group = ""
+		return
+
+	while is_inside_tree() and _choreo_run_id == run_id and not bool(entry.get("released", false)):
+		await tree.process_frame
+	_active_sync_group = ""
+
+
+func _release_sync_registration() -> void:
+	if _active_sync_group == "" or not is_inside_tree():
+		_active_sync_group = ""
+		return
+	var tree := get_tree()
+	if tree == null or not tree.has_meta(SYNC_BARRIER_META):
+		_active_sync_group = ""
+		return
+	var barriers: Dictionary = tree.get_meta(SYNC_BARRIER_META, {})
+	if barriers.has(_active_sync_group):
+		var entry: Dictionary = barriers[_active_sync_group]
+		entry["released"] = true
+	_active_sync_group = ""
+
+
+func _has_sync_group(group_id: String) -> bool:
+	if behavior_mode != 2:
+		return false
+	for raw_step in choreography_steps:
+		var step := raw_step as LivingAnimationStep
+		if step != null and step.sync_group.strip_edges() == group_id:
+			return true
+	return false
+
+
+func _set_choreo_physics(enabled: bool) -> void:
+	_choreo_physics_disabled = not enabled
+	for child in get_children():
+		if child is CollisionShape3D:
+			(child as CollisionShape3D).disabled = not enabled
+
+
+func _play_clip_direct(anim_name: String, blend: float, loop: bool, spd: float) -> void:
+	if not ap or anim_name == "" or not ap.has_animation(anim_name):
+		return
+	var anim := ap.get_animation(anim_name)
+	anim.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	ap.speed_scale = spd
+	ap.play(anim_name, blend)
+
+
+func _resolve_anchor(anchor_name: String) -> LivingAnimationAnchor:
+	var p := get_parent()
+	if p != null and p.has_method("get_anchor_by_name"):
+		return p.get_anchor_by_name(anchor_name)
+	return null
+
+
+func _resolve_path(path_name: String) -> LivingAnimationPath:
+	var p := get_parent()
+	if p != null and p.has_method("get_path_by_name"):
+		return p.get_path_by_name(path_name)
+	return null
+
+
+func _extract_yaw(b: Basis) -> float:
+	var fwd := -b.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 1e-6:
+		return 0.0
+	return atan2(-fwd.x, -fwd.z)
 
 
 # ========================================

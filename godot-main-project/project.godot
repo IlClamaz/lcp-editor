@@ -15,7 +15,6 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="LCP Editor - Main Project"
-run/main_scene="uid://oxkmo5rw5er8"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
 

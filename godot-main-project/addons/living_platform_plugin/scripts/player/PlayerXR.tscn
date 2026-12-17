@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3 uid="uid://e8yv7t8ob0qg"]
+[gd_scene load_steps=10 format=3 uid="uid://e8yv7t8ob0qg"]
 
 [ext_resource type="PackedScene" uid="uid://bq86r4yll8po" path="res://addons/godot-xr-tools/hands/scenes/lowpoly/left_fullglove_low.tscn" id="1_gpne8"]
 [ext_resource type="PackedScene" uid="uid://bl2nuu3qhlb5k" path="res://addons/godot-xr-tools/functions/movement_direct.tscn" id="2_bpvuc"]
@@ -9,9 +9,6 @@
 [ext_resource type="PackedScene" uid="uid://b6bk2pj8vbj28" path="res://addons/godot-xr-tools/functions/movement_turn.tscn" id="5_p7r4r"]
 [ext_resource type="PackedScene" uid="uid://clc5dre31iskm" path="res://addons/godot-xr-tools/xr/start_xr.tscn" id="6_bpvuc"]
 [ext_resource type="Script" uid="uid://jymaev16ogxb" path="res://addons/living_platform_plugin/scripts/player/living_camera_textvision.gd" id="8_p7r4r"]
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_b6bd5"]
-size = Vector3(1, 0.2, 1)
 
 [node name="XROrigin3D" type="XROrigin3D"]
 
@@ -55,15 +52,8 @@ collision_layer = 17
 collision_mask = 33
 head_behavior_mode = 0
 
-[node name="CameraFeetArea3D" type="Area3D" parent="."]
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="CameraFeetArea3D"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
-shape = SubResource("BoxShape3D_b6bd5")
-
-[node name="TextVision" type="Node3D" parent="." node_paths=PackedStringArray("camera", "_camera_feet")]
+[node name="TextVision" type="Node3D" parent="." node_paths=PackedStringArray("camera")]
 script = ExtResource("8_p7r4r")
 camera = NodePath("../XRCamera3D")
-_camera_feet = NodePath("../CameraFeetArea3D")
 
 [node name="StartXR" parent="." instance=ExtResource("6_bpvuc")]

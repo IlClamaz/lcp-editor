@@ -74,7 +74,8 @@ func render_list() -> bool:
 
 	if current_env_snapshot == null or current_env_snapshot.size() <= 1: # contiene solo l'env
 		var err_item = components_list.create_item(root)
-		err_item.set_text(0, "⚠ Errore: controlla la connessione, l'ID o l'URL")
+		err_item.set_text(0, "⚠ Error: check connection, ID, or URL")
+		err_item.set_tooltip_text(0, "Unable to load components. Verify the Database URL, Environment ID, and network connection.")
 		err_item.set_icon(0, default_icon)
 		return false
 
@@ -147,12 +148,15 @@ func render_list() -> bool:
 		list_row.set_text(0, text)
 		list_row.set_icon(0, icon_to_use if icon_to_use != null else default_icon)
 		list_row.set_icon_max_width(0, 32)
+		list_row.set_tooltip_text(0, "Select '%s' to inspect and edit its properties" % nm)
 
 		# Colonna 1: Icona Visibilità (Solo indicatore grafico, non cliccabile)
 		list_row.set_icon(1, _icon_vis_on if vis else _icon_vis_off)
+		list_row.set_tooltip_text(1, "Visible in scene" if vis else "Hidden in scene")
 		
 		# Colonna 2: Icona Blocco (Solo indicatore grafico, non cliccabile)
 		list_row.set_icon(2, _icon_lock_on if locked else _icon_lock_off)
+		list_row.set_tooltip_text(2, "Locked against 3D edits" if locked else "Unlocked")
 		
 		# Salviamo i metadati
 		list_row.set_metadata(0, {

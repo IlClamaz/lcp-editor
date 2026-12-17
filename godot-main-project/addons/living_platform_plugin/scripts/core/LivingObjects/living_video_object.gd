@@ -5,12 +5,19 @@ class_name LivingVideoObject
 # Typed parent for Omeka "Video". Flat geometry + shared playback preview controls.
 
 @export_group("BEHAVIOR")
-@export var auto_pause_camera_distance: float = 10.0 :
+@export_range(0.1, 1000.0, 0.1, "suffix:m") var trigger_area_distance: float = 10.0 :
 	set(v):
-		auto_pause_camera_distance = v
+		trigger_area_distance = maxf(v, 0.1)
 		if not is_inside_tree():
 			return
 		apply_video_settings()
+
+
+func _set(property: StringName, value: Variant) -> bool:
+	if property == &"auto_pause_camera_distance":
+		trigger_area_distance = float(value)
+		return true
+	return false
 
 @export_group("VIDEO PREVIEW")
 @export_tool_button("Play Video") var play_video_btn = play_video_preview
@@ -37,8 +44,10 @@ func get_living_video_child() -> LivingVideo:
 
 
 func build_video_settings() -> Dictionary:
+	var raw_d: Variant = get("trigger_area_distance")
+	var dist: float = 10.0 if raw_d == null else maxf(float(raw_d), 0.1)
 	return {
-		"auto_pause_camera_distance": auto_pause_camera_distance,
+		"trigger_area_distance": dist,
 	}
 
 

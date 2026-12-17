@@ -18,6 +18,7 @@ enum MenuId {
 	UPLOAD_SCENE = 6,
 	SYNC_DYNAMIC_PROPS = 7,
 	CHECK_UPDATE = 8,
+	SET_NEXTCLOUD_PASSWORD = 9,
 }
 
 enum ProfileMenuId {
@@ -77,6 +78,7 @@ func register(
 	_menu.add_item("Ensure Camera & Lights in Scene", MenuId.ENSURE_SETUP)
 	_menu.add_item("(Re-)build Current Environment", MenuId.REBUILD_ENV)
 	_menu.add_item("Save & Upload Clean Scene", MenuId.UPLOAD_SCENE)
+	_menu.add_item("Set Nextcloud Password...", MenuId.SET_NEXTCLOUD_PASSWORD)
 	_menu.add_item("Sync Omeka Dynamic Properties", MenuId.SYNC_DYNAMIC_PROPS)
 
 	_menu.add_separator()
@@ -138,6 +140,8 @@ func _on_menu_id_pressed(id: int) -> void:
 			_rebuild_current_environment()
 		MenuId.UPLOAD_SCENE:
 			_upload_current_scene()
+		MenuId.SET_NEXTCLOUD_PASSWORD:
+			_prompt_set_nextcloud_password()
 		MenuId.SYNC_DYNAMIC_PROPS:
 			_sync_dynamic_properties()
 		MenuId.CHECK_UPDATE:
@@ -181,13 +185,61 @@ func _upload_current_scene() -> void:
 		_show_notice("Please save the scene locally before uploading.")
 		return
 	_editor_interface.save_scene()
-	var pwd := _settings.load_env_password(_editor_interface, int(env.item_id))
-	_remote.upload_finished.connect(func(ok: bool, msg: String):
-		_show_notice(msg)
-		if not ok:
-			push_error("LivingPlatform: " + msg)
-	, CONNECT_ONE_SHOT)
+	var env_id := int(env.item_id)
+	var pwd := _settings.load_env_password(_editor_interface, env_id).strip_edges()
+	if pwd == "":
+		var auth_res := await LivingNextcloudAuthDialog.prompt_password(
+			_editor_interface,
+			_settings,
+			env_id,
+			"Enter the Nextcloud password to save and upload scenes:"
+		)
+		if not auth_res.get("confirmed", false):
+			return
+		pwd = str(auth_res.get("password", ""))
+	await _run_tools_upload(env_id, pwd, true)
+
+
+func _run_tools_upload(env_id: int, pwd: String, allow_retry: bool) -> void:
+	var state := {"done": false, "ok": false, "msg": ""}
+	var on_done := func(ok: bool, msg: String):
+		state["done"] = true
+		state["ok"] = ok
+		state["msg"] = msg
+	_remote.upload_finished.connect(on_done, CONNECT_ONE_SHOT)
 	_remote.upload_scene(_editor_interface, pwd)
+
+	var base_ctrl := _editor_interface.get_base_control() if _editor_interface != null else null
+	var tree := base_ctrl.get_tree() if base_ctrl != null else null
+	while not state["done"] and tree != null and is_instance_valid(base_ctrl):
+		await tree.process_frame
+
+	if state["ok"]:
+		_show_notice(str(state["msg"]))
+		return
+
+	var err_msg := str(state["msg"])
+	if allow_retry and LivingEditorSettings.is_auth_error(err_msg):
+		var retry_res := await LivingNextcloudAuthDialog.prompt_password(
+			_editor_interface,
+			_settings,
+			env_id,
+			"Authentication failed (401). Please enter the Nextcloud password:"
+		)
+		if retry_res.get("confirmed", false):
+			await _run_tools_upload(env_id, str(retry_res.get("password", "")), false)
+			return
+
+	_show_notice(err_msg)
+	push_error("LivingPlatform: " + err_msg)
+
+
+func _prompt_set_nextcloud_password() -> void:
+	var env := _settings.get_environment(_editor_interface)
+	var env_id := int(env.item_id) if env != null and int(env.item_id) > 0 else 0
+	var res := await LivingNextcloudAuthDialog.prompt_password(_editor_interface, _settings, env_id)
+	if res.get("confirmed", false) and env != null:
+		env.nextsave_pwd = str(res.get("password", ""))
 
 
 func _sync_dynamic_properties() -> void:
@@ -317,7 +369,7 @@ func _refresh_update_menu_label() -> void:
 	if idx < 0:
 		return
 	if _updater.update_available:
-		_menu.set_item_text(idx, "C'è una nuova versione del plugin disponibile (%s) - Aggiorna..." % _updater.latest_version)
+		_menu.set_item_text(idx, "A new plugin version is available (%s) - Update..." % _updater.latest_version)
 	else:
 		_menu.set_item_text(idx, "Check / Pull Plugin Update (GitHub)...")
 
@@ -330,10 +382,10 @@ func _handle_check_or_update() -> void:
 		var res := await _updater.check_for_updates(_plugin, repo)
 		_refresh_update_menu_label()
 		if not res.get("ok", false):
-			_show_notice("Controllo aggiornamenti fallito: %s" % str(res.get("message", "Errore")))
+			_show_notice("Update check failed: %s" % str(res.get("message", "Error")))
 			return
 		if not res.get("update_available", false):
-			_show_notice(str(res.get("message", "Plugin già aggiornato.")))
+			_show_notice(str(res.get("message", "Plugin is already up to date.")))
 			return
 	prompt_install_update()
 
@@ -342,14 +394,14 @@ func prompt_install_update() -> void:
 	if _updater == null or _editor_interface == null:
 		return
 	var dialog := ConfirmationDialog.new()
-	dialog.title = "Aggiornamento Plugin da GitHub"
-	dialog.ok_button_text = "Aggiorna ora"
+	dialog.title = "Plugin Update from GitHub"
+	dialog.ok_button_text = "Update now"
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 6)
 
 	var header := Label.new()
-	header.text = "C'è una nuova versione del plugin disponibile!\nVersione attuale: %s  ->  Nuova release: %s" % [
+	header.text = "A new plugin version is available!\nCurrent version: %s  ->  New release: %s" % [
 		_updater.get_installed_version(),
 		_updater.latest_version
 	]
@@ -357,7 +409,7 @@ func prompt_install_update() -> void:
 	vbox.add_child(header)
 
 	var repo_lbl := Label.new()
-	repo_lbl.text = "Repository GitHub (owner/repo):"
+	repo_lbl.text = "GitHub Repository (owner/repo):"
 	vbox.add_child(repo_lbl)
 
 	var repo_edit := LineEdit.new()
@@ -393,7 +445,7 @@ func _run_install_update(repo: String) -> void:
 	var res := await _updater.download_and_install_update(_plugin, repo)
 	_refresh_update_menu_label()
 	if not res.get("ok", false):
-		_show_notice(str(res.get("message", "Aggiornamento fallito.")))
+		_show_notice(str(res.get("message", "Update failed.")))
 		return
 
 	var fs := _editor_interface.get_resource_filesystem()
@@ -401,10 +453,10 @@ func _run_install_update(repo: String) -> void:
 		fs.scan()
 
 	var restart_dialog := ConfirmationDialog.new()
-	restart_dialog.title = "Aggiornamento Completato"
-	restart_dialog.dialog_text = str(res.get("message", "Plugin aggiornato.")) + "\n\nVuoi riavviare l'editor ora?"
-	restart_dialog.ok_button_text = "Riavvia Editor"
-	restart_dialog.cancel_button_text = "Più tardi"
+	restart_dialog.title = "Update Complete"
+	restart_dialog.dialog_text = str(res.get("message", "Plugin updated.")) + "\n\nDo you want to restart the editor now?"
+	restart_dialog.ok_button_text = "Restart Editor"
+	restart_dialog.cancel_button_text = "Later"
 	_editor_interface.get_base_control().add_child(restart_dialog)
 	restart_dialog.confirmed.connect(func():
 		restart_dialog.queue_free()

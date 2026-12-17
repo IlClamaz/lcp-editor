@@ -423,6 +423,11 @@ func _replace_living_component(old_node: LivingItem, component_id: int, particip
 	var snap := _snapshot_living_component(old_node)
 	var child_index := old_node.get_index()
 	var previous_owner := old_node.owner
+	var preserved_helpers: Array[Node] = []
+	for c in old_node.get_children():
+		if c is LivingAnimationAnchor or c is LivingAnimationPath:
+			old_node.remove_child(c)
+			preserved_helpers.append(c)
 
 	old_node.owner = null
 	remove_child(old_node)
@@ -432,8 +437,13 @@ func _replace_living_component(old_node: LivingItem, component_id: int, particip
 	_restore_living_component(fresh, snap)
 	add_child(fresh)
 	move_child(fresh, child_index)
+	var resolved_owner := previous_owner if previous_owner != null else (get_tree().edited_scene_root if Engine.is_editor_hint() else null)
 	if Engine.is_editor_hint():
-		fresh.owner = previous_owner if previous_owner != null else get_tree().edited_scene_root
+		fresh.owner = resolved_owner
+	for helper in preserved_helpers:
+		fresh.add_child(helper)
+		if Engine.is_editor_hint() and resolved_owner != null:
+			helper.owner = resolved_owner
 
 
 func _snapshot_living_component(node: LivingItem) -> Dictionary:
@@ -451,14 +461,29 @@ func _snapshot_living_component(node: LivingItem) -> Dictionary:
 		snap["face_visible"] = (node as Living3DModelObject).face_visible
 	if node is Living3DModelAnimatedObject:
 		var anim := node as Living3DModelAnimatedObject
-		snap["face_visible"] = anim.face_visible
+		if "face_visible" in anim:
+			snap["face_visible"] = anim.get("face_visible")
+		snap["behavior_mode"] = anim.behavior_mode
 		snap["move_speed"] = anim.move_speed
 		snap["random_poses_playing"] = anim.random_poses_playing
 		snap["moving"] = anim.moving
 		snap["random_spawn"] = anim.random_spawn
+		snap["autonomous_path_name"] = anim.autonomous_path_name
+		snap["wander_radius"] = anim.wander_radius
+		snap["path_target_mode"] = anim.path_target_mode
+		snap["path_traversal_mode"] = anim.path_traversal_mode
 		snap["extra_pose_chain_chance"] = anim.extra_pose_chain_chance
 		snap["extra_pose_chain_min"] = anim.extra_pose_chain_min
 		snap["extra_pose_chain_max"] = anim.extra_pose_chain_max
+		snap["single_clip_name"] = anim.single_clip_name
+		snap["single_clip_loop"] = anim.single_clip_loop
+		snap["single_clip_motion_type"] = anim.single_clip_motion_type
+		snap["single_clip_approach"] = anim.single_clip_approach
+		snap["single_clip_anchor_name"] = anim.single_clip_anchor_name
+		snap["single_clip_path_name"] = anim.single_clip_path_name
+		snap["choreography_steps"] = anim.choreography_steps.duplicate()
+		snap["loop_choreography"] = anim.loop_choreography
+		snap["choreography_end_idle"] = anim.choreography_end_idle
 	if node is LivingCrowdObject:
 		snap["density"] = (node as LivingCrowdObject).density
 	for meta_key in [LivingConstants.META_IS_BORN, LivingConstants.META_EDIT_GROUP, LivingConstants.META_EDIT_LOCK]:
@@ -486,8 +511,10 @@ func _restore_living_component(node: LivingItem, snap: Dictionary) -> void:
 		(node as Living3DModelObject).face_visible = snap["face_visible"]
 	if node is Living3DModelAnimatedObject:
 		var anim := node as Living3DModelAnimatedObject
-		if snap.has("face_visible"):
-			anim.face_visible = snap["face_visible"]
+		if snap.has("face_visible") and "face_visible" in anim:
+			anim.set("face_visible", snap["face_visible"])
+		if snap.has("behavior_mode"):
+			anim.behavior_mode = snap["behavior_mode"]
 		if snap.has("move_speed"):
 			anim.move_speed = snap["move_speed"]
 		if snap.has("random_poses_playing"):
@@ -496,12 +523,38 @@ func _restore_living_component(node: LivingItem, snap: Dictionary) -> void:
 			anim.moving = snap["moving"]
 		if snap.has("random_spawn"):
 			anim.random_spawn = snap["random_spawn"]
+		if snap.has("autonomous_path_name"):
+			anim.autonomous_path_name = snap["autonomous_path_name"]
+		if snap.has("wander_radius"):
+			anim.wander_radius = snap["wander_radius"]
+		if snap.has("path_target_mode"):
+			anim.path_target_mode = snap["path_target_mode"]
+		if snap.has("path_traversal_mode"):
+			anim.path_traversal_mode = snap["path_traversal_mode"]
 		if snap.has("extra_pose_chain_chance"):
 			anim.extra_pose_chain_chance = snap["extra_pose_chain_chance"]
 		if snap.has("extra_pose_chain_min"):
 			anim.extra_pose_chain_min = snap["extra_pose_chain_min"]
 		if snap.has("extra_pose_chain_max"):
 			anim.extra_pose_chain_max = snap["extra_pose_chain_max"]
+		if snap.has("single_clip_name"):
+			anim.single_clip_name = snap["single_clip_name"]
+		if snap.has("single_clip_loop"):
+			anim.single_clip_loop = snap["single_clip_loop"]
+		if snap.has("single_clip_motion_type"):
+			anim.single_clip_motion_type = snap["single_clip_motion_type"]
+		if snap.has("single_clip_approach"):
+			anim.single_clip_approach = snap["single_clip_approach"]
+		if snap.has("single_clip_anchor_name"):
+			anim.single_clip_anchor_name = snap["single_clip_anchor_name"]
+		if snap.has("single_clip_path_name"):
+			anim.single_clip_path_name = snap["single_clip_path_name"]
+		if snap.has("choreography_steps"):
+			anim.choreography_steps.assign(snap["choreography_steps"])
+		if snap.has("loop_choreography"):
+			anim.loop_choreography = snap["loop_choreography"]
+		if snap.has("choreography_end_idle"):
+			anim.choreography_end_idle = snap["choreography_end_idle"]
 	if node is LivingCrowdObject and snap.has("density"):
 		(node as LivingCrowdObject).density = snap["density"]
 	for meta_key in [LivingConstants.META_IS_BORN, LivingConstants.META_EDIT_GROUP, LivingConstants.META_EDIT_LOCK]:
@@ -536,6 +589,7 @@ func _sync_media_async() -> void:
 	
 	_is_using_cache = true 
 	_must_reinstantiate_medium = false
+	var cleaned_item_dir := false
 
 	# Se c'è l'uri e non è una cartella /s...
 	if medium_uri != "" and not _looks_like_directory_medium_uri(medium_uri):
@@ -544,13 +598,25 @@ func _sync_media_async() -> void:
 		var local_fp = _build_media_fingerprint_from_cache(cache_data) # Prendiamola dalla cache, se c'è il dizionario avrà valori pieni, altrimenti vuoti
 		# Il file esiste già nel filesystem?
 		var file_exists = cache_data.get("media_path", "") != "" and FileAccess.file_exists(cache_data["media_path"]) 
+		var media_uri_changed = cache_data.has("media_source_uri") and str(cache_data.get("media_source_uri", "")) != medium_uri
 		
 		# QUA CI ENTRA SE: il file NON esiste (media mancante)
+		# O se l'URI del media è cambiato
 		# O se (ha una fingerprint remota valida E la fp online è DIVERSA dalla cache)
-		if not file_exists or (_has_valid_media_fingerprint(remote_fp) and not _media_fingerprint_equal(remote_fp, local_fp)):
-			print("Item %d: Media obsoleto o mancante. Avvio download..." % item_id)
+		if not file_exists or media_uri_changed or (_has_valid_media_fingerprint(remote_fp) and not _media_fingerprint_equal(remote_fp, local_fp)):
+			print("Item %d: Media obsoleto o mancante. Pulizia cartella e avvio download..." % item_id)
 			_is_using_cache = false # Quindi non stiamo usando la cache
 			_must_reinstantiate_medium = true # Quindi dobbiamo reistanziare il media
+
+			# Prima di pulire la cartella su disco rimuoviamo eventuali nodi media istanziati (evita lock file e riferimenti obsoleti).
+			await _clear_instantiated_medium_children_async()
+			_prepare_clean_item_dir(item_dir)
+			cleaned_item_dir = true
+			cache_data = {}
+			media_path = ""
+			media_type = ""
+			media_filename = ""
+			thumbnail_path = ""
 
 			# QUI SCARICHIAMO EFFETTIVAMENTE, non entriamo finché non abbiamo il file
 			var dl_res = await _download_file_async(medium_uri, item_dir, str(item_id) + "-", "")
@@ -560,6 +626,7 @@ func _sync_media_async() -> void:
 				media_filename = media_path.get_file()
 				remote_fp["media_path"] = media_path # aggiorniamo la fp
 				remote_fp["media_type"] = media_type
+				remote_fp["media_source_uri"] = medium_uri
 				_update_cache(cache_path, remote_fp) # mettiamo la fp nella cache
 			
 				if media_type == "application/zip":
@@ -575,6 +642,10 @@ func _sync_media_async() -> void:
 				
 				download_media_success.emit(media_filename, media_path, media_type) # aggiorniamo UI!
 			else:
+				if Engine.is_editor_hint():
+					var fs = _get_fs()
+					if fs != null:
+						fs.update_file(item_dir)
 				download_media_error.emit(dl_res["error"])
 		else:
 			print("Item %d: Cache file principale valida." % item_id)
@@ -582,11 +653,20 @@ func _sync_media_async() -> void:
 			media_type = cache_data.get("media_type", "")
 			if media_type == "": media_type = _get_fallback_media_type(media_path)
 			media_filename = media_path.get_file()
+			if not cache_data.has("media_source_uri"):
+				_update_cache(cache_path, {"media_source_uri": medium_uri})
 			download_media_success.emit(media_filename, media_path, media_type)
 
 	if thumbnail_uri != "": # Stessa cosa per la thumb e il suo path + uri...
-		var thumb_exists = cache_data.get("thumb_path", "") != "" and FileAccess.file_exists(cache_data["thumb_path"])
+		var thumb_exists = not cleaned_item_dir and cache_data.get("thumb_path", "") != "" and FileAccess.file_exists(cache_data["thumb_path"])
 		if not thumb_exists or cache_data.get("thumb_source_uri", "") != thumbnail_uri:
+			if not cleaned_item_dir and (medium_uri == "" or _looks_like_directory_medium_uri(medium_uri)):
+				_prepare_clean_item_dir(item_dir)
+				cleaned_item_dir = true
+				cache_data = {}
+			elif not cleaned_item_dir:
+				_remove_file_and_import_if_inside_dir(str(cache_data.get("thumb_path", "")), item_dir)
+
 			var dl_res = await _download_file_async(thumbnail_uri, item_dir, str(item_id) + "-thumbnail-", "")
 			if dl_res.get("ok", false):
 				thumbnail_path = dl_res["local_path"]
@@ -597,6 +677,88 @@ func _sync_media_async() -> void:
 		else:
 			thumbnail_path = cache_data.get("thumb_path", "")
 			download_thumbnail_success.emit(thumbnail_path.get_file(), thumbnail_path, "image/jpeg")
+
+func _clear_instantiated_medium_children_async() -> void:
+	var removed_any := false
+	for child in get_children():
+		if _is_living_medium_node(child):
+			child.owner = null
+			remove_child(child)
+			child.queue_free()
+			removed_any = true
+	if removed_any and is_inside_tree():
+		await get_tree().process_frame
+
+func _prepare_clean_item_dir(item_dir: String) -> void:
+	var normalized_root := MEDIA_SAVE_PATH.simplify_path().trim_suffix("/")
+	var normalized_dir := item_dir.simplify_path().trim_suffix("/")
+	if normalized_root == "" or normalized_dir == "" or normalized_dir == normalized_root:
+		push_warning("LivingItem: rifiutata pulizia cartella non valida: %s" % item_dir)
+		return
+	if not normalized_dir.begins_with(normalized_root + "/"):
+		push_warning("LivingItem: rifiutata pulizia cartella fuori da MEDIA_SAVE_PATH: %s" % item_dir)
+		return
+
+	if DirAccess.dir_exists_absolute(item_dir):
+		_clear_directory_contents(item_dir)
+	else:
+		DirAccess.make_dir_recursive_absolute(item_dir)
+
+func _clear_directory_contents(dir_path: String) -> bool:
+	if not DirAccess.dir_exists_absolute(dir_path):
+		return true
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		push_warning("LivingItem: impossibile aprire la cartella da pulire: %s" % dir_path)
+		return false
+
+	dir.include_hidden = true
+	dir.include_navigational = false
+	var list_err := dir.list_dir_begin()
+	if list_err != OK:
+		push_warning("LivingItem: list_dir_begin fallito per %s (%s)" % [dir_path, error_string(list_err)])
+		return false
+
+	var entries: Array[Dictionary] = []
+	var entry_name := dir.get_next()
+	while entry_name != "":
+		if entry_name != "." and entry_name != "..":
+			entries.append({
+				"name": entry_name,
+				"is_dir": dir.current_is_dir(),
+			})
+		entry_name = dir.get_next()
+	dir.list_dir_end()
+
+	var all_ok := true
+	for entry in entries:
+		var full_path := dir_path.path_join(str(entry["name"]))
+		if bool(entry["is_dir"]):
+			if not _clear_directory_contents(full_path):
+				all_ok = false
+			var rm_dir_err := DirAccess.remove_absolute(full_path)
+			if rm_dir_err != OK and rm_dir_err != ERR_DOES_NOT_EXIST:
+				push_warning("LivingItem: impossibile rimuovere sottocartella %s (%s)" % [full_path, error_string(rm_dir_err)])
+				all_ok = false
+		else:
+			var rm_file_err := DirAccess.remove_absolute(full_path)
+			if rm_file_err != OK and rm_file_err != ERR_DOES_NOT_EXIST:
+				push_warning("LivingItem: impossibile rimuovere file %s (%s)" % [full_path, error_string(rm_file_err)])
+				all_ok = false
+	return all_ok
+
+func _remove_file_and_import_if_inside_dir(file_path: String, item_dir: String) -> void:
+	if file_path == "":
+		return
+	var normalized_dir := item_dir.simplify_path().trim_suffix("/")
+	var normalized_file := file_path.simplify_path()
+	if not normalized_file.begins_with(normalized_dir + "/"):
+		return
+	if FileAccess.file_exists(file_path):
+		DirAccess.remove_absolute(file_path)
+	var import_path := file_path + ".import"
+	if FileAccess.file_exists(import_path):
+		DirAccess.remove_absolute(import_path)
 
 func _get_fallback_media_type(path: String, header_type: String = "") -> String:
 	if header_type != "" and header_type != "application/octet-stream": return header_type

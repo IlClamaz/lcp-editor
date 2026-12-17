@@ -17,6 +17,8 @@ static func clean_media_recursive(node: Node) -> void:
 			or child is LivingCamera
 			or child is LivingLights
 			or child is LivingStargate
+			or child is LivingAnimationAnchor
+			or child is LivingAnimationPath
 			or child is GestureGameController
 			or child is ExperienceController
 			or child is SketcherGameController

@@ -310,7 +310,7 @@ func _refresh_update_banner() -> void:
 		return
 	ui.update_banner_panel.visible = updater.update_available
 	if updater.update_available and ui.update_banner_lbl != null:
-		ui.update_banner_lbl.text = "C'è una nuova versione del plugin disponibile (%s)" % updater.latest_version
+		ui.update_banner_lbl.text = "A new plugin version is available (%s)" % updater.latest_version
 
 
 func _on_update_now_pressed() -> void:

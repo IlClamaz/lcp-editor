@@ -28,16 +28,13 @@ var current_texture: Texture2D
 var background: MeshInstance3D = null
 ## This is needed to intercept collisions for ray casting
 var face_collision_shape: CollisionShape3D = null
-## This is needed to trigger collisions with the walking camera
-var trigger_collision_shape: CollisionShape3D = null
 
 
 # The background thickness is computed as this factor of the video width
 const BACKGROUND_THICKNESS_PROP: float = 0.01
 # Absolute background padding size around the video area
 const BACKGROUND_PADDING: float = 0
-const CURVE_SEGMENTS: int = 32 
-const TRIGGER_MIN_DEPTH: float = 5.0
+const CURVE_SEGMENTS: int = 32
 
 func _ready():
 	
@@ -51,16 +48,6 @@ func _ready():
 		face_collision_shape = CollisionShape3D.new()
 		face_collision_shape.name = LivingConstants.LIVING_3DMODEL_FRONT_FACE_COLLISION_NODE
 		face_collision_shape.shape = BoxShape3D.new()
-
-		# Collision nodes for camera trigger
-		var trigger_body = StaticBody3D.new()
-		trigger_body.name = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_NODE
-		trigger_body.collision_layer = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_LAYER
-		trigger_body.collision_mask = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_LAYER
-		trigger_collision_shape = CollisionShape3D.new()
-		trigger_collision_shape.shape = BoxShape3D.new()
-		trigger_body.add_child(trigger_collision_shape)
-		add_child(trigger_body)
 
 
 		# The static body collecting the background geometry and the collision box
@@ -131,14 +118,6 @@ func _update_texture():
 					# Ora il trimesh abbraccerà una vera scatola curva
 					face_collision_shape.shape = background.mesh.create_trimesh_shape()
 					face_collision_shape.position = Vector3.ZERO
-
-			# 4. Collisioni Trigger
-			if trigger_collision_shape != null and trigger_collision_shape.shape is BoxShape3D:
-				var trigger_depth = max(background_h / 2.0, TRIGGER_MIN_DEPTH)
-				trigger_collision_shape.shape.size = Vector3(background_w, 0.2, trigger_depth)
-				trigger_collision_shape.position = Vector3(0, 0, trigger_depth / 2.0)
-				if is_inside_tree():
-					trigger_collision_shape.global_position.y = 0.1
 
 		else:
 			push_error("Couldn't load image '%s'" % [image_path])

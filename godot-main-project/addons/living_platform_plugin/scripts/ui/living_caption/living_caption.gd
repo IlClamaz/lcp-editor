@@ -4,6 +4,10 @@ extends Node3D
 class_name LivingCaption
 
 const DEFAULT_FONT_DEPTH: float = 0.002
+const DEFAULT_PIXEL_SIZE: float = 0.01
+const DEFAULT_CURVE_STEP: float = 0.5
+## Minimum internal TextMesh font size to avoid contour hinting distortion at small sizes in Godot 4.7+.
+const MIN_MESH_FONT_SIZE: int = 96
 const DEFAULT_TEXT_COLOR := Color(0.9, 0.9, 0.9)
 var CAPTION_FONT: Font = load("res://addons/living_platform_plugin/scripts/ui/living_caption/malayalam-mn.ttf") if ResourceLoader.exists("res://addons/living_platform_plugin/scripts/ui/living_caption/malayalam-mn.ttf") else null
 
@@ -161,7 +165,7 @@ func _create_visualization():
 
 	# Text mesh
 	_font_text_mesh = TextMesh.new()
-	_font_text_mesh.font_size = font_size
+	_apply_font_size_to_mesh()
 	_font_text_mesh.depth = font_depth
 	_font_text_mesh.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
@@ -177,6 +181,10 @@ func _create_visualization():
 		# mesh_instance.owner = get_tree().edited_scene_root
 		pass
 	
+	if CAPTION_FONT is FontFile:
+		var font_file := CAPTION_FONT as FontFile
+		font_file.hinting = TextServer.HINTING_NONE
+		font_file.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
 	_font_text_mesh.font = CAPTION_FONT
 
 	assert (_font_mesh_instance != null)
@@ -241,10 +249,21 @@ func _update_colors():
 	_font_material.albedo_color = text_color
 
 
+func _apply_font_size_to_mesh() -> void:
+	if _font_text_mesh == null:
+		return
+	var logical_size: int = maxi(font_size, 1)
+	var mesh_size: int = maxi(logical_size, MIN_MESH_FONT_SIZE)
+	var ratio: float = float(logical_size) / float(mesh_size)
+	_font_text_mesh.font_size = mesh_size
+	_font_text_mesh.pixel_size = DEFAULT_PIXEL_SIZE * ratio
+	_font_text_mesh.curve_step = DEFAULT_CURVE_STEP
+
+
 func set_font_size(value: int):
 	font_size = value
 
-	_font_text_mesh.font_size = value
+	_apply_font_size_to_mesh()
 	_update_geometries()
 
 

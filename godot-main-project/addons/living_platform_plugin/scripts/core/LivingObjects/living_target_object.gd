@@ -18,7 +18,7 @@ class_name LivingTargetObject
 		_apply_border_visibility()
 
 ## Color of the border frame and floor label (matches map plugin warm chalk white).
-@export var border_color: Color = Color(0.96, 0.92, 0.85):
+@export var border_color: Color = Color(0.81, 0.76, 0.69):
 	set(value):
 		border_color = value
 		_apply_border_color()

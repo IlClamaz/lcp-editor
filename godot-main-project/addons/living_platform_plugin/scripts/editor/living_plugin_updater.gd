@@ -77,9 +77,9 @@ func check_for_updates(host: Node, repo_slug: String) -> Dictionary:
 
 	var status_msg := ""
 	if update_available:
-		status_msg = "C'è una nuova versione del plugin disponibile (%s)" % latest_version
+		status_msg = "A new plugin version is available (%s)" % latest_version
 	else:
-		status_msg = "Plugin aggiornato (%s)" % current_version
+		status_msg = "Plugin is up to date (%s)" % current_version
 
 	check_finished.emit(true, update_available, latest_version, status_msg)
 	return {
@@ -108,7 +108,7 @@ func download_and_install_update(host: Node, repo_slug: String = "") -> Dictiona
 		return {"ok": false, "message": no_url}
 
 	is_busy = true
-	update_progress.emit("Download release %s da GitHub..." % latest_version)
+	update_progress.emit("Downloading release %s from GitHub..." % latest_version)
 
 	var headers := PackedStringArray([
 		"User-Agent: LivingPlatformPlugin",
@@ -117,20 +117,20 @@ func download_and_install_update(host: Node, repo_slug: String = "") -> Dictiona
 	var dl_res := await _http_get_bytes(host, latest_download_url, headers, 120.0)
 	if not dl_res.get("ok", false):
 		is_busy = false
-		var err := "Download fallito: %s" % str(dl_res.get("error", "Unknown"))
+		var err := "Download failed: %s" % str(dl_res.get("error", "Unknown"))
 		update_finished.emit(false, err)
 		return {"ok": false, "message": err}
 
 	var f := FileAccess.open(TEMP_ZIP_PATH, FileAccess.WRITE)
 	if f == null:
 		is_busy = false
-		var err := "Impossibile scrivere l'archivio temporaneo %s" % TEMP_ZIP_PATH
+		var err := "Unable to write temporary archive %s" % TEMP_ZIP_PATH
 		update_finished.emit(false, err)
 		return {"ok": false, "message": err}
 	f.store_buffer(dl_res["body"] as PackedByteArray)
 	f.close()
 
-	update_progress.emit("Estrazione e installazione aggiornamento...")
+	update_progress.emit("Extracting and installing update...")
 	var install_res := _extract_plugin_from_zip(TEMP_ZIP_PATH)
 	if FileAccess.file_exists(TEMP_ZIP_PATH):
 		DirAccess.remove_absolute(TEMP_ZIP_PATH)
@@ -145,7 +145,7 @@ func download_and_install_update(host: Node, repo_slug: String = "") -> Dictiona
 	get_installed_version()
 	update_available = false
 	var count := int(install_res.get("files", 0))
-	var ok_msg := "Plugin aggiornato alla versione %s (%d file). Riavvia o ricarica il progetto per applicare tutti gli script." % [latest_version, count]
+	var ok_msg := "Plugin updated to version %s (%d files). Restart or reload the project to apply all scripts." % [latest_version, count]
 	update_finished.emit(true, ok_msg)
 	return {"ok": true, "message": ok_msg}
 
@@ -154,13 +154,13 @@ func _extract_plugin_from_zip(zip_path: String) -> Dictionary:
 	var reader := ZIPReader.new()
 	var err := reader.open(zip_path)
 	if err != OK:
-		return {"ok": false, "error": "Impossibile aprire il file ZIP (%s)" % str(err)}
+		return {"ok": false, "error": "Unable to open ZIP file (%s)" % str(err)}
 
 	var files := reader.get_files()
 	var prefix := _detect_plugin_prefix_in_zip(files)
 	if prefix == "<INVALID>":
 		reader.close()
-		return {"ok": false, "error": "Struttura plugin (plugin.cfg) non trovata nell'archivio."}
+		return {"ok": false, "error": "Plugin structure (plugin.cfg) not found in archive."}
 
 	var extracted := 0
 	for entry in files:

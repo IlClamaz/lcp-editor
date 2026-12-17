@@ -236,4 +236,4 @@ func _check_plugin_updates_on_startup() -> void:
 	var repo := _settings.load_github_repo(get_editor_interface())
 	var res := await _updater.check_for_updates(self, repo)
 	if res.get("update_available", false):
-		push_warning("LivingPlatform: C'è una nuova versione del plugin disponibile (%s). Usa Project -> Tools -> Living Culture Platform per aggiornare." % str(res.get("latest_version", "")))
+		push_warning("LivingPlatform: A new plugin version is available (%s). Use Project -> Tools -> Living Culture Platform to update." % str(res.get("latest_version", "")))

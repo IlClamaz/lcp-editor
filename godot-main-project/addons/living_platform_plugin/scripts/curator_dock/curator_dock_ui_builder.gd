@@ -169,14 +169,15 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	ui.update_banner_panel.add_child(update_hbox)
 
 	ui.update_banner_lbl = Label.new()
-	ui.update_banner_lbl.text = "C'è una nuova versione del plugin disponibile"
+	ui.update_banner_lbl.text = "A new plugin version is available"
 	ui.update_banner_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.update_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui.update_banner_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.80))
 	update_hbox.add_child(ui.update_banner_lbl)
 
 	ui.update_now_btn = Button.new()
-	ui.update_now_btn.text = "Aggiorna"
+	ui.update_now_btn.text = "Update"
+	ui.update_now_btn.tooltip_text = "Download and install the latest plugin release from GitHub"
 	_apply_button_style(ui.update_now_btn, color_cta, 4)
 	update_hbox.add_child(ui.update_now_btn)
 	
@@ -189,7 +190,10 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	ui.db_section_content = VBoxContainer.new()
 	ui.db_section_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.db_section_content.clip_contents = true
-	ui.db_section_btn = _create_collapsible_section(parent, "DATABASE", ui.db_section_content, color_action, HORIZONTAL_ALIGNMENT_CENTER)
+	ui.db_section_btn = _create_collapsible_section(
+		parent, "DATABASE", ui.db_section_content, color_action, HORIZONTAL_ALIGNMENT_CENTER,
+		"Expand or collapse the Omeka S database connection and scene management section"
+	)
 
 	var grid := GridContainer.new()
 	grid.columns = 1
@@ -211,14 +215,17 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	url_vbox.clip_contents = true
 	top_row.add_child(url_vbox)
 
+	var tip_db_url := "Base URL of the Omeka S server used to fetch item sets, environments, and media"
 	var url_lbl := Label.new()
 	url_lbl.text = "Database URL:"
+	_set_tooltip(url_lbl, tip_db_url)
 	url_vbox.add_child(url_lbl)
 
 	ui.global_omeka_url = LineEdit.new()
 	ui.global_omeka_url.text = LivingEditorSettings.DEFAULT_OMEKA_URL
 	ui.global_omeka_url.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.global_omeka_url.clip_contents = true
+	ui.global_omeka_url.tooltip_text = tip_db_url
 	url_vbox.add_child(ui.global_omeka_url)
 
 	# Right column: Item-Set
@@ -227,8 +234,10 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	item_set_vbox.clip_contents = true
 	top_row.add_child(item_set_vbox)
 
+	var tip_item_set := "Filter the Environments list by Omeka S Item-Set"
 	var item_set_lbl := Label.new()
 	item_set_lbl.text = "Item-Set:"
+	_set_tooltip(item_set_lbl, tip_item_set)
 	item_set_vbox.add_child(item_set_lbl)
 
 	var item_set_hbox := HBoxContainer.new()
@@ -241,16 +250,21 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	ui.item_set_list.fit_to_longest_item = false
 	ui.item_set_list.clip_text = true
 	ui.item_set_list.add_item("None", 0)
+	ui.item_set_list.tooltip_text = tip_item_set
+	update_option_none_color(ui.item_set_list)
 	item_set_hbox.add_child(ui.item_set_list)
 
 	ui.item_set_fetch_btn = Button.new()
 	ui.item_set_fetch_btn.text = "Update List"
+	ui.item_set_fetch_btn.tooltip_text = "Refresh the list of Item-Sets from the Omeka S server"
 	_apply_button_style(ui.item_set_fetch_btn, color_button)
 	item_set_hbox.add_child(ui.item_set_fetch_btn)
 
 	# ENVs LIST
+	var tip_env := "Select an Omeka S Environment to browse its saved scenes or create a new one"
 	var env_lbl := Label.new()
 	env_lbl.text = "Environment:"
+	_set_tooltip(env_lbl, tip_env)
 	grid.add_child(env_lbl)
 
 	var env_hbox := HBoxContainer.new()
@@ -263,16 +277,20 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	ui.env_list.fit_to_longest_item = false
 	ui.env_list.clip_text = true
 	ui.env_list.add_item("Insert URL and update...", 0)
+	ui.env_list.tooltip_text = tip_env
 	env_hbox.add_child(ui.env_list)
 
 	ui.fetch_env_btn = Button.new()
 	ui.fetch_env_btn.text = "Update List"
+	ui.fetch_env_btn.tooltip_text = "Refresh the list of Environments from the Omeka S server"
 	_apply_button_style(ui.fetch_env_btn, color_button)
 	env_hbox.add_child(ui.fetch_env_btn)
 
 	# SCENES LIST
+	var tip_scenes := "Select a saved remote scene (.tscn) to download, or '+' to build a new scene from Omeka S"
 	var scenes_lbl := Label.new()
 	scenes_lbl.text = "Scenes:"
+	_set_tooltip(scenes_lbl, tip_scenes)
 	grid.add_child(scenes_lbl)
 
 	var list_row = HBoxContainer.new()
@@ -286,10 +304,12 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	ui.scene_list.clip_text = true
 	ui.scene_list.add_item("No scenes found", 0)
 	ui.scene_list.set_item_disabled(0, true)
+	ui.scene_list.tooltip_text = tip_scenes
 	list_row.add_child(ui.scene_list)
 	
 	ui.scene_fetch_btn = Button.new()
 	ui.scene_fetch_btn.text = "Update List"
+	ui.scene_fetch_btn.tooltip_text = "Refresh the list of saved scenes for the selected Environment"
 	_apply_button_style(ui.scene_fetch_btn, color_button)
 	list_row.add_child(ui.scene_fetch_btn)
 
@@ -302,7 +322,8 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	
 	ui.save_pwd_edit = LineEdit.new()
 	ui.save_pwd_edit.secret = true
-	ui.save_pwd_edit.placeholder_text = "Da richiedere..."
+	ui.save_pwd_edit.placeholder_text = "To be requested..."
+	ui.save_pwd_edit.tooltip_text = "Nextcloud password for the selected Environment"
 	ui.save_pwd_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pwd_hbox.add_child(ui.save_pwd_edit)
 	grid.add_child(pwd_hbox)
@@ -310,6 +331,7 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	# DOWNLOAD / CREATE
 	ui.download_btn = Button.new()
 	ui.download_btn.text = "DOWNLOAD"
+	ui.download_btn.tooltip_text = "Download and open the selected remote scene, or create a new scene if '+' is selected"
 	ui.download_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.download_btn.custom_minimum_size = Vector2(0, 26)
 	_apply_button_style(ui.download_btn, color_button, 13)
@@ -323,7 +345,10 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	ui.env_section_content = VBoxContainer.new()
 	ui.env_section_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	
-	ui.env_section_btn = _create_collapsible_section(parent, "ENVIRONMENT", ui.env_section_content, color_action, HORIZONTAL_ALIGNMENT_CENTER)
+	ui.env_section_btn = _create_collapsible_section(
+		parent, "ENVIRONMENT", ui.env_section_content, color_action, HORIZONTAL_ALIGNMENT_CENTER,
+		"Expand or collapse the currently open Environment workspace"
+	)
 
 	# --- COMPONENTS header above both tabs ---
 	var style_comp_h = StyleBoxFlat.new()
@@ -379,6 +404,7 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	ui.components_list.columns = 3
 	ui.components_list.hide_root = true
 	ui.components_list.select_mode = Tree.SELECT_ROW
+	ui.components_list.tooltip_text = "Scene hierarchy of Areas and Objects in the open Environment. Select an item to inspect and edit it"
 
 	ui.components_list.set_column_expand(0, true)
 	ui.components_list.set_column_clip_content(0, true)
@@ -390,16 +416,18 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 
 	# --- Right: Mise-en-scène (scrollable so expanding sections never pushes footer away) ---
 	var right_scroll := ScrollContainer.new()
-	right_scroll.custom_minimum_size = Vector2(240, 0)
+	right_scroll.custom_minimum_size = Vector2(200, 0)
 	right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_scroll.size_flags_stretch_ratio = 0.6
 	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_scroll.clip_contents = true
 	split.add_child(right_scroll)
 
 	var right_vbox := VBoxContainer.new()
 	right_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vbox.clip_contents = true
 	right_scroll.add_child(right_vbox)
 
 	# Default column ratio: 40% left / 60% right (applied once size is known)
@@ -438,12 +466,14 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 		maxi(parent.get_theme_default_font_size() - 2, 10)
 	)
 	ui.selection_name_lbl.modulate = Color(0.85, 0.90, 0.95, 0.95)
+	_set_tooltip(ui.selection_name_lbl, "Name of the currently selected component")
 	ui.thumbnail_block.add_child(ui.selection_name_lbl)
 
 	ui.preview = TextureRect.new()
 	ui.preview.expand_mode = TextureRect.EXPAND_FIT_WIDTH
 	ui.preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ui.preview.custom_minimum_size = Vector2(128, 128)
+	ui.preview.tooltip_text = "Thumbnail preview of the selected component"
 	ui.thumbnail_block.add_child(ui.preview)
 
 	ui.selection_type_lbl = Label.new()
@@ -454,6 +484,7 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 		maxi(parent.get_theme_default_font_size() - 3, 9)
 	)
 	ui.selection_type_lbl.modulate = Color(0.70, 0.78, 0.85, 0.90)
+	_set_tooltip(ui.selection_type_lbl, "Component type of the currently selected item")
 	ui.thumbnail_block.add_child(ui.selection_type_lbl)
 	ui.thumbnail_block.add_child(HSeparator.new())
 
@@ -469,13 +500,14 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	state_title.text = "State"
 	state_title.add_theme_font_override("font", parent.get_theme_font("bold", "EditorFonts"))
 	state_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_set_tooltip(state_title, "Visibility and editor lock state for the selected component")
 	state_hbox.add_child(state_title)
 
-	ui.visibility_cb = _create_icon_button(parent, "GuiVisibilityVisible", "Toggle Visibility", color_button)
+	ui.visibility_cb = _create_icon_button(parent, "GuiVisibilityVisible", "Toggle visibility of the selected component in the scene", color_button)
 	ui.visibility_cb.toggle_mode = true
 	state_hbox.add_child(ui.visibility_cb)
 
-	ui.lock_cb = _create_icon_button(parent, "Lock", "Toggle Lock", color_button)
+	ui.lock_cb = _create_icon_button(parent, "Lock", "Lock or unlock the selected component against accidental 3D viewport edits", color_button)
 	ui.lock_cb.toggle_mode = true
 	state_hbox.add_child(ui.lock_cb)
 
@@ -490,67 +522,96 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	var layout_content := VBoxContainer.new()
 	layout_content.visible = false
 	layout_content.add_theme_constant_override("separation", 4)
-	_create_collapsible_section(ui.layout_block, "Layout", layout_content, color_action)
+	_create_collapsible_section(
+		ui.layout_block, "Layout", layout_content, color_action, HORIZONTAL_ALIGNMENT_LEFT,
+		"Transform and visit pose settings for the selected component"
+	)
 
 	var pos_content := VBoxContainer.new()
 	pos_content.visible = false
-	ui.reset_pos_btn = _create_icon_button(parent, "Reload", "Reset Position", color_button)
-	ui.layout_pos_section = _create_collapsible_section_with_btn(layout_content, "Position (W Key)", pos_content, color_action, ui.reset_pos_btn, HORIZONTAL_ALIGNMENT_LEFT, 1)
-	ui.pos_x = _create_axis_spinbox(pos_content, "X:", -9999, 9999, 0.1, color_x)
-	ui.pos_y = _create_axis_spinbox(pos_content, "Y:", -9999, 9999, 0.1, color_y)
-	ui.pos_z = _create_axis_spinbox(pos_content, "Z:", -9999, 9999, 0.1, color_z)
+	ui.reset_pos_btn = _create_icon_button(parent, "Reload", "Reset position to (0, 0, 0)", color_button)
+	ui.layout_pos_section = _create_collapsible_section_with_btn(
+		layout_content, "Position (W Key)", pos_content, color_action, ui.reset_pos_btn, HORIZONTAL_ALIGNMENT_LEFT, 1,
+		"World position of the selected component in meters (shortcut: W in 3D viewport)"
+	)
+	ui.pos_x = _create_axis_spinbox(pos_content, "X:", -9999, 9999, 0.1, color_x, "m", "World X coordinate in meters")
+	ui.pos_y = _create_axis_spinbox(pos_content, "Y:", -9999, 9999, 0.1, color_y, "m", "World Y coordinate in meters")
+	ui.pos_z = _create_axis_spinbox(pos_content, "Z:", -9999, 9999, 0.1, color_z, "m", "World Z coordinate in meters")
 
 	var rot_content := VBoxContainer.new()
 	rot_content.visible = false
-	ui.reset_rot_btn = _create_icon_button(parent, "Reload", "Reset Rotation", color_button)
-	ui.layout_rot_section = _create_collapsible_section_with_btn(layout_content, "Rotation (E Key)", rot_content, color_action, ui.reset_rot_btn, HORIZONTAL_ALIGNMENT_LEFT, 1)
-	ui.rot_x = _create_axis_spinbox(rot_content, "X:", -360, 360, 0.1, color_x, "°")
-	ui.rot_y = _create_axis_spinbox(rot_content, "Y:", -360, 360, 0.1, color_y, "°")
-	ui.rot_z = _create_axis_spinbox(rot_content, "Z:", -360, 360, 0.1, color_z, "°")
+	ui.reset_rot_btn = _create_icon_button(parent, "Reload", "Reset rotation to (0°, 0°, 0°)", color_button)
+	ui.layout_rot_section = _create_collapsible_section_with_btn(
+		layout_content, "Rotation (E Key)", rot_content, color_action, ui.reset_rot_btn, HORIZONTAL_ALIGNMENT_LEFT, 1,
+		"Local rotation of the selected component in degrees (shortcut: E in 3D viewport)"
+	)
+	ui.rot_x = _create_axis_spinbox(rot_content, "X:", -360, 360, 0.1, color_x, "°", "Rotation around the X axis (pitch) in degrees")
+	ui.rot_y = _create_axis_spinbox(rot_content, "Y:", -360, 360, 0.1, color_y, "°", "Rotation around the Y axis (yaw) in degrees")
+	ui.rot_z = _create_axis_spinbox(rot_content, "Z:", -360, 360, 0.1, color_z, "°", "Rotation around the Z axis (roll) in degrees")
 
 	var scale_content := VBoxContainer.new()
 	scale_content.visible = false
-	ui.reset_scale_btn = _create_icon_button(parent, "Reload", "Reset Scale", color_button)
-	ui.layout_scale_section = _create_collapsible_section_with_btn(layout_content, "Scale (R Key)", scale_content, color_action, ui.reset_scale_btn, HORIZONTAL_ALIGNMENT_LEFT, 1)
-	ui.scale_x = _create_axis_spinbox(scale_content, "Width (X):", 0.01, 9999, 0.01, color_x)
-	ui.scale_y = _create_axis_spinbox(scale_content, "Height (Y):", 0.01, 9999, 0.01, color_y)
-	ui.scale_z = _create_axis_spinbox(scale_content, "Depth (Z):", 0.01, 9999, 0.01, color_z)
+	ui.reset_scale_btn = _create_icon_button(parent, "Reload", "Reset scale to default (1, 1, 1)", color_button)
+	ui.layout_scale_section = _create_collapsible_section_with_btn(
+		layout_content, "Scale (R Key)", scale_content, color_action, ui.reset_scale_btn, HORIZONTAL_ALIGNMENT_LEFT, 1,
+		"Dimensions of the selected component in meters (shortcut: R in 3D viewport)"
+	)
+	ui.scale_x = _create_axis_spinbox(scale_content, "Width (X):", 0.01, 9999, 0.01, color_x, "m", "Width along the X axis in meters")
+	ui.scale_y = _create_axis_spinbox(scale_content, "Height (Y):", 0.01, 9999, 0.01, color_y, "m", "Height along the Y axis in meters")
+	ui.scale_z = _create_axis_spinbox(scale_content, "Depth (Z):", 0.01, 9999, 0.01, color_z, "m", "Depth along the Z axis in meters")
 
 	var visit_pos_content := VBoxContainer.new()
 	visit_pos_content.visible = false
-	ui.reset_visit_pos_btn = _create_icon_button(parent, "Reload", "Reset Visit Position", color_button)
-	ui.layout_visit_pos_section = _create_collapsible_section_with_btn(layout_content, "Visit Location", visit_pos_content, color_action, ui.reset_visit_pos_btn, HORIZONTAL_ALIGNMENT_LEFT, 1)
-	ui.visit_pos_x = _create_axis_spinbox(visit_pos_content, "X:", -9999, 9999, 0.1, color_x)
-	ui.visit_pos_y = _create_axis_spinbox(visit_pos_content, "Y:", -9999, 9999, 0.1, color_y)
-	ui.visit_pos_z = _create_axis_spinbox(visit_pos_content, "Z:", -9999, 9999, 0.1, color_z)
+	ui.reset_visit_pos_btn = _create_icon_button(parent, "Reload", "Reset visit position to (0, 0, 0)", color_button)
+	ui.layout_visit_pos_section = _create_collapsible_section_with_btn(
+		layout_content, "Visit Location", visit_pos_content, color_action, ui.reset_visit_pos_btn, HORIZONTAL_ALIGNMENT_LEFT, 1,
+		"Camera position offset (relative to the object) where the visitor stands when inspecting this item"
+	)
+	ui.visit_pos_x = _create_axis_spinbox(visit_pos_content, "X:", -9999, 9999, 0.1, color_x, "m", "Visit camera X offset in meters")
+	ui.visit_pos_y = _create_axis_spinbox(visit_pos_content, "Y:", -9999, 9999, 0.1, color_y, "m", "Visit camera Y offset in meters")
+	ui.visit_pos_z = _create_axis_spinbox(visit_pos_content, "Z:", -9999, 9999, 0.1, color_z, "m", "Visit camera Z offset in meters")
 
 	var visit_rot_content := VBoxContainer.new()
 	visit_rot_content.visible = false
-	ui.reset_visit_rot_btn = _create_icon_button(parent, "Reload", "Reset Visit Rotation", color_button)
-	ui.layout_visit_rot_section = _create_collapsible_section_with_btn(layout_content, "Visit Rotation", visit_rot_content, color_action, ui.reset_visit_rot_btn, HORIZONTAL_ALIGNMENT_LEFT, 1)
-	ui.visit_rot_x = _create_axis_spinbox(visit_rot_content, "X:", -360, 360, 0.1, color_x, "°")
-	ui.visit_rot_y = _create_axis_spinbox(visit_rot_content, "Y:", -360, 360, 0.1, color_y, "°")
-	ui.visit_rot_z = _create_axis_spinbox(visit_rot_content, "Z:", -360, 360, 0.1, color_z, "°")
+	ui.reset_visit_rot_btn = _create_icon_button(parent, "Reload", "Reset visit rotation to (0°, 0°, 0°)", color_button)
+	ui.layout_visit_rot_section = _create_collapsible_section_with_btn(
+		layout_content, "Visit Rotation", visit_rot_content, color_action, ui.reset_visit_rot_btn, HORIZONTAL_ALIGNMENT_LEFT, 1,
+		"Camera orientation in degrees when visiting this item"
+	)
+	ui.visit_rot_x = _create_axis_spinbox(visit_rot_content, "X:", -360, 360, 0.1, color_x, "°", "Visit camera X rotation (pitch) in degrees")
+	ui.visit_rot_y = _create_axis_spinbox(visit_rot_content, "Y:", -360, 360, 0.1, color_y, "°", "Visit camera Y rotation (yaw) in degrees")
+	ui.visit_rot_z = _create_axis_spinbox(visit_rot_content, "Z:", -360, 360, 0.1, color_z, "°", "Visit camera Z rotation (roll) in degrees")
 
 	ui.appearance_block = VBoxContainer.new()
 	ui.appearance_block.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.appearance_block.clip_contents = true
 	ui.appearance_block.visible = false
 	right_vbox.add_child(ui.appearance_block)
 
 	ui.appearance_container = VBoxContainer.new()
+	ui.appearance_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.appearance_container.clip_contents = true
 	ui.appearance_container.visible = false
-	ui.appearance_section_btn = _create_collapsible_section(ui.appearance_block, "Appearance", ui.appearance_container, color_action)
+	ui.appearance_section_btn = _create_collapsible_section(
+		ui.appearance_block, "Appearance", ui.appearance_container, color_action, HORIZONTAL_ALIGNMENT_LEFT,
+		"Visual appearance properties for the selected component"
+	)
 
 	ui.behavior_block = VBoxContainer.new()
 	ui.behavior_block.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.behavior_block.clip_contents = true
 	ui.behavior_block.visible = false
 	right_vbox.add_child(ui.behavior_block)
 
 	var behavior_content := VBoxContainer.new()
+	behavior_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	behavior_content.clip_contents = true
 	behavior_content.visible = false
 	behavior_content.add_theme_constant_override("separation", 4)
 
 	ui.behavior_container = VBoxContainer.new()
+	ui.behavior_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.behavior_container.clip_contents = true
 	behavior_content.add_child(ui.behavior_container)
 
 	ui.preview_captions_btn = Button.new()
@@ -562,7 +623,10 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	_apply_button_style(ui.preview_captions_btn, color_button, 13)
 	behavior_content.add_child(ui.preview_captions_btn)
 
-	ui.behavior_section_btn = _create_collapsible_section(ui.behavior_block, "Behavior", behavior_content, color_action)
+	ui.behavior_section_btn = _create_collapsible_section(
+		ui.behavior_block, "Behavior", behavior_content, color_action, HORIZONTAL_ALIGNMENT_LEFT,
+		"Runtime behavior and interaction properties for the selected component"
+	)
 
 	var right_spacer = Control.new()
 	right_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -574,6 +638,8 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 	events_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	events_tab.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ui.env_tabs.add_child(events_tab)
+	ui.env_tabs.set_tab_tooltip(0, "Inspect and edit Areas and Objects in the current Environment")
+	ui.env_tabs.set_tab_tooltip(1, "View Omeka S events configured for the current Environment")
 
 	var events_scroll := ScrollContainer.new()
 	events_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -603,6 +669,7 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 
 	ui.restore_components_btn = Button.new()
 	ui.restore_components_btn.text = "RESTORE SAVED COMPONENTS"
+	ui.restore_components_btn.tooltip_text = "Re-fetch metadata and media from Omeka S and Nextcloud to restore or update scene components"
 	ui.restore_components_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.restore_components_btn.custom_minimum_size = Vector2(0, 32)
 	_apply_button_style(ui.restore_components_btn, color_button, 13)
@@ -610,6 +677,7 @@ func build(parent: Control, top_parent: Control = null) -> CuratorDockUI:
 
 	ui.save_btn = Button.new()
 	ui.save_btn.text = "SAVE..."
+	ui.save_btn.tooltip_text = "Save the current scene locally and upload it to Nextcloud"
 	ui.save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.save_btn.custom_minimum_size = Vector2(0, 32)
 	_apply_button_style(ui.save_btn, color_button, 13)
@@ -643,18 +711,59 @@ func add_event_accordion(
 		lbl.text = String(line)
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.add_child(lbl)
-	_create_collapsible_section(list_parent, title, body, color)
+	_create_collapsible_section(
+		list_parent, title, body, color, HORIZONTAL_ALIGNMENT_LEFT,
+		"Expand or collapse details for event '%s' (trigger, action, preconditions, and effects)" % title
+	)
 
 
 # ==============================================================================
 # HELPERS, COLLAPSABLE and BUTTON STYLE
 # ==============================================================================
 
+func _set_tooltip(ctrl: Control, tip: String) -> void:
+	if ctrl == null or tip == "":
+		return
+	ctrl.tooltip_text = tip
+	if ctrl is Label and ctrl.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		ctrl.mouse_filter = Control.MOUSE_FILTER_PASS
+	if ctrl is SpinBox:
+		var le := (ctrl as SpinBox).get_line_edit()
+		if le != null:
+			le.tooltip_text = tip
+
+
+static func update_option_none_color(opt: OptionButton) -> void:
+	if opt == null or not is_instance_valid(opt):
+		return
+	var is_none := false
+	if opt.selected >= 0 and opt.selected < opt.item_count:
+		var text := opt.get_item_text(opt.selected).strip_edges()
+		if text == "None" or text == "[None]":
+			is_none = true
+	if is_none:
+		var red := Color(1.0, 0.4, 0.4)
+		var red_hover := Color(1.0, 0.55, 0.55)
+		opt.add_theme_color_override("font_color", red)
+		opt.add_theme_color_override("font_hover_color", red_hover)
+		opt.add_theme_color_override("font_pressed_color", red)
+		opt.add_theme_color_override("font_hover_pressed_color", red_hover)
+		opt.add_theme_color_override("font_focus_color", red)
+	else:
+		opt.remove_theme_color_override("font_color")
+		opt.remove_theme_color_override("font_hover_color")
+		opt.remove_theme_color_override("font_pressed_color")
+		opt.remove_theme_color_override("font_hover_pressed_color")
+		opt.remove_theme_color_override("font_focus_color")
+
+
 # Helper per creare una sezione collassabile semplice
-func _create_collapsible_section(parent: Control, title: String, content_container: Control, color: Color, text_alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Button:
+func _create_collapsible_section(parent: Control, title: String, content_container: Control, color: Color, text_alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, tooltip: String = "") -> Button:
 	var btn = Button.new()
 	btn.text = "▶ " + title # <-- Inserisce automaticamente la freccia "chiusa"
-	btn.alignment = text_alignment 
+	btn.alignment = text_alignment
+	if tooltip != "":
+		btn.tooltip_text = tooltip
 	btn.add_theme_font_override("font", parent.get_theme_font("bold", "EditorFonts"))
 
 	var style = StyleBoxFlat.new()
@@ -685,7 +794,8 @@ func _create_collapsible_section_with_btn(
 	color: Color,
 	extra_btn: Button,
 	text_alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT,
-	nest_level: int = 0
+	nest_level: int = 0,
+	tooltip: String = ""
 ) -> Control:
 	var hbox = HBoxContainer.new()
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -693,6 +803,8 @@ func _create_collapsible_section_with_btn(
 	var btn = Button.new()
 	btn.text = "▶ " + title
 	btn.alignment = text_alignment
+	if tooltip != "":
+		btn.tooltip_text = tooltip
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.add_theme_font_override("font", parent.get_theme_font("bold", "EditorFonts"))
 
@@ -806,7 +918,7 @@ func _apply_button_style(btn: Button, bg_color: Color, padding_v: int = 4) -> vo
 
 # Helper per generare gli SpinBox
 # Helper per generare gli SpinBox con suffisso dinamico
-func _create_axis_spinbox(parent: Control, label_text: String, min_val: float, max_val: float, step_val: float, text_color: Color = Color.WHITE, suffix_text: String = "m") -> SpinBox:
+func _create_axis_spinbox(parent: Control, label_text: String, min_val: float, max_val: float, step_val: float, text_color: Color = Color.WHITE, suffix_text: String = "m", tooltip: String = "") -> SpinBox:
 	var hbox := HBoxContainer.new()
 	var lbl := Label.new()
 	lbl.text = label_text
@@ -819,6 +931,10 @@ func _create_axis_spinbox(parent: Control, label_text: String, min_val: float, m
 	spin.step = step_val
 	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spin.suffix = suffix_text
+
+	if tooltip != "":
+		_set_tooltip(lbl, tooltip)
+		_set_tooltip(spin, tooltip)
 	
 	hbox.add_child(lbl)
 	hbox.add_child(spin)

@@ -1,9 +1,9 @@
 shader_type spatial;
 // Stile unificato con label_chalk_lit / label_chalk.gdshaderinc del plugin delle mappe:
 // stesso bianco caldo, illuminazione PBR (relief_light), filtro anti-aliasing fwidth e usura porosa.
-render_mode cull_disabled, blend_mix, depth_draw_never, specular_disabled;
+render_mode cull_disabled, blend_mix, depth_draw_never, shadows_disabled, specular_disabled;
 
-uniform vec4 chalk_color : source_color = vec4(0.96, 0.92, 0.85, 1.0);
+uniform vec4 chalk_color : source_color = vec4(0.81, 0.76, 0.69, 1.0);
 uniform float chalk_alpha : hint_range(0.0, 1.0) = 1.0;
 uniform float wear : hint_range(0.0, 1.0) = 0.7;
 uniform float world_scale = 0.1;
@@ -72,19 +72,18 @@ void fragment() {
 	float crumbs = noise_aa(rot2(gp, -0.416, 0.909) + vec2(3.7, 1.9), 64.0, px_size);
 	float micro = noise_aa(rot2(gp, 0.283, -0.959) + vec2(7.1, 4.3), 104.0, px_size);
 
-	float holes_n = speckle * 0.40 + crumbs * 0.25 + micro * 0.10 + dust * 0.25;
-	float hole_bar = wear * 0.44;
-	float chalk_mask = smoothstep(hole_bar, hole_bar + 0.16, holes_n);
-
-	float chalk_alpha_mod = chalk_mask * mix(0.95, 0.62, wear);
-	chalk_alpha_mod *= mix(1.0, mix(0.76, 1.0, pressure * 0.45 + scumble * 0.35 + scumble2 * 0.20), wear * 0.55);
+	float fine_tex = speckle * 0.42 + micro * 0.22;
+	float grain = clamp(dust * 0.36 + fine_tex + crumbs * 0.18, 0.0, 1.0);
+	float pore = smoothstep(mix(0.10, 0.31, wear), mix(0.52, 0.70, wear), grain);
+	float chalk_floor = mix(0.48, 0.14, wear);
+	float chalk_alpha_mod = clamp(mix(chalk_floor, 0.90, pore) + crumbs * 0.10, 0.0, 1.0);
+	chalk_alpha_mod *= mix(1.0, mix(0.75, 1.0, pressure * 0.5 + scumble * 0.3 + scumble2 * 0.2), wear * 0.45);
 	chalk_alpha_mod = mix(1.0, chalk_alpha_mod, clamp(wear * 1.4, 0.0, 1.0));
 
 	vec3 base = chalk_color.rgb;
-	vec3 dusty = base * mix(0.72, 0.90, dust);
-	vec3 piled = min(base * mix(0.95, 1.08, pressure), vec3(1.0));
-	float tone = clamp(pressure * 0.4 + pressure2 * 0.2 + dust * 0.4, 0.0, 1.0);
-	vec3 col = mix(dusty, piled, tone) * mix(0.86, 1.0, speckle);
+	vec3 dusty = base * vec3(0.86, 0.83, 0.79);
+	vec3 piled = mix(base, vec3(0.92, 0.89, 0.84), 0.25);
+	vec3 col = mix(dusty, piled, smoothstep(0.30, 0.78, grain));
 	vec3 chalk_col = mix(base, col, clamp(wear * 1.2, 0.0, 1.0));
 
 	float mask_a = 1.0;

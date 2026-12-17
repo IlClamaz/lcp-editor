@@ -48,11 +48,12 @@ func _ready() -> void:
 	add_child(stargate_subscene.instantiate())
 	
 	var collision_area: Area3D = $"Area3D"
-	# Set the collision layer/mask to the same used for Trigger the steles, with the "feet" of the camera.
+	# Detect collisions directly with the player PhysicsBody (FPS or XR).
 	collision_area.collision_layer = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_LAYER
-	collision_area.collision_mask = LivingConstants.LIVING_3DMODEL_TRIGGER_COLLISION_LAYER
+	collision_area.collision_mask = 0
+	collision_area.set_collision_mask_value(LivingConstants.LIVING_PLAYER_COLLISION_LAYER_INDEX, true)
 
-	collision_area.area_entered.connect(_on_body_entered_area)
+	collision_area.body_entered.connect(_on_body_entered_area)
 	visibility_changed.connect(_on_visibility_changed)
 
 	_create_stargate_visual()
@@ -290,15 +291,10 @@ func _on_body_entered_area(n: Node3D):
 
 	print("Stargate '%s' collided with node %s" % [self.name, n.name])
 
-	# If the collision is not with the camera feet, just do nothing.
-	if n.name != "CameraFeetArea3D":
+	var camera := LivingUtils.find_living_camera_for_body(n)
+	if camera == null:
 		return
 
-	# Get ref to the LivingCamera instance	
-	var lc = n.get_parent().get_parent()
-	assert (lc is LivingCamera)
-
-	var camera: LivingCamera = lc as LivingCamera
 	var new_camera_position := _compute_exit_position(camera)
 
 	set_used()
