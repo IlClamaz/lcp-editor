@@ -54,6 +54,15 @@ func list_environments(host: Node, base_url: String, item_set_id: int = 0) -> Di
 			"title": str(item.get(LivingConstants.OMEKA_KEY_TITLE, LivingConstants.OMEKA_DEFAULT_ITEM_TITLE))
 		})
 
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ta := str(a.get("title", "")).strip_edges()
+		var tb := str(b.get("title", "")).strip_edges()
+		var cmp := ta.naturalnocasecmp_to(tb)
+		if cmp == 0:
+			return int(a.get("id", 0)) < int(b.get("id", 0))
+		return cmp < 0
+	)
+
 	return {
 		"ok": true,
 		"items": out,

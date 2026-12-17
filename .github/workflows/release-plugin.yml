@@ -1,0 +1,192 @@
+name: Release Living Platform Plugin
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "godot-main-project/addons/living_platform_plugin/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-plugin-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-plugin:
+    if: github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip release]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Sync tags and latest main
+        run: |
+          git fetch --tags --force origin
+          git pull --ff-only origin main
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compute next plugin version
+        id: version
+        shell: python
+        run: |
+          import os
+          import re
+          import subprocess
+
+          cfg_path = "godot-main-project/addons/living_platform_plugin/plugin.cfg"
+          with open(cfg_path, "r", encoding="utf-8") as f:
+              cfg_text = f.read()
+
+          m = re.search(r'^version\s*=\s*"([^"]+)"', cfg_text, re.MULTILINE)
+          if not m:
+              raise SystemExit("Could not find version in plugin.cfg")
+          cfg_ver = m.group(1).strip()
+
+          tags_out = subprocess.check_output(["git", "tag", "-l"], text=True)
+          existing_tags = {line.strip() for line in tags_out.splitlines() if line.strip()}
+
+          ver_match = re.match(r"^(\d+)\.(\d+)(?:\.(\d+))?$", cfg_ver)
+          if not ver_match:
+              raise SystemExit(f"Unsupported version format in plugin.cfg: {cfg_ver!r}")
+
+          major, minor = int(ver_match.group(1)), int(ver_match.group(2))
+          series_re = re.compile(rf"^{major}\.{minor}(?:\.(\d+))?$")
+
+          max_patch = -1
+          semver_tags = []
+          for t in existing_tags:
+              sm = re.match(r"^v?(\d+)\.(\d+)(?:\.(\d+))?$", t)
+              if sm:
+                  semver_tags.append(((int(sm.group(1)), int(sm.group(2)), int(sm.group(3) or 0)), t))
+              pm = series_re.match(t)
+              if pm:
+                  patch = int(pm.group(1) or 0)
+                  if patch > max_patch:
+                      max_patch = patch
+
+          if cfg_ver not in existing_tags:
+              next_ver = cfg_ver
+              needs_bump = False
+          else:
+              next_patch = max(max_patch, int(ver_match.group(3) or 0)) + 1
+              next_ver = f"{major}.{minor}.{next_patch}"
+              needs_bump = True
+
+          semver_tags.sort(key=lambda item: item[0])
+          prev_tag = semver_tags[-1][1] if semver_tags else ""
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"next_version={next_ver}\n")
+              out.write(f"prev_tag={prev_tag}\n")
+              out.write(f"needs_bump={'true' if needs_bump else 'false'}\n")
+
+          print(f"cfg_ver={cfg_ver}, prev_tag={prev_tag}, next_version={next_ver}, needs_bump={needs_bump}")
+
+      - name: Bump plugin.cfg and push to main
+        if: steps.version.outputs.needs_bump == 'true'
+        env:
+          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+        run: |
+          python - <<'PY'
+          import os, re
+          cfg_path = "godot-main-project/addons/living_platform_plugin/plugin.cfg"
+          next_ver = os.environ["NEXT_VERSION"]
+          with open(cfg_path, "r", encoding="utf-8") as f:
+              text = f.read()
+          new_text, count = re.subn(
+              r'^(version\s*=\s*")[^"]+(")',
+              rf'\g<1>{next_ver}\g<2>',
+              text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if count != 1:
+              raise SystemExit("Failed to update version in plugin.cfg")
+          with open(cfg_path, "w", encoding="utf-8", newline="\n") as f:
+              f.write(new_text)
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add godot-main-project/addons/living_platform_plugin/plugin.cfg
+          git commit -m "chore(plugin): bump version to ${NEXT_VERSION} [skip release]"
+          git push origin HEAD:main
+
+      - name: Package living_platform_plugin zip
+        env:
+          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+        shell: python
+        run: |
+          import os
+          import zipfile
+
+          src_root = "godot-main-project/addons/living_platform_plugin"
+          next_ver = os.environ["NEXT_VERSION"]
+          zip_path = f"living_platform_plugin-{next_ver}.zip"
+
+          count = 0
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for root, dirs, files in os.walk(src_root):
+                  dirs[:] = sorted(d for d in dirs if d not in {"__pycache__", ".git"})
+                  for name in sorted(files):
+                      if name.endswith((".pyc", ".TMP", ".local")) or name == ".DS_Store":
+                          continue
+                      full = os.path.join(root, name)
+                      rel = os.path.relpath(full, src_root).replace("\\", "/")
+                      zf.write(full, f"addons/living_platform_plugin/{rel}")
+                      count += 1
+
+          with zipfile.ZipFile(zip_path, "r") as zf:
+              assert zf.testzip() is None, "Corrupted zip archive"
+              cfg_bytes = zf.read("addons/living_platform_plugin/plugin.cfg").decode("utf-8")
+              assert f'version="{next_ver}"' in cfg_bytes, "plugin.cfg version mismatch inside zip"
+
+          print(f"Packaged {zip_path} ({count} files, {os.path.getsize(zip_path)} bytes)")
+
+      - name: Generate release notes
+        env:
+          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+        run: |
+          {
+            echo "## Living Culture Platform — Release ${NEXT_VERSION}"
+            echo ""
+            echo "### Changes"
+            if [ -n "${PREV_TAG}" ]; then
+              COMMITS=$(git log "${PREV_TAG}..HEAD" --grep="\[skip release\]" --invert-grep --pretty=format:"- %s (\`%h\`)" || true)
+            else
+              COMMITS=$(git log -n 20 --grep="\[skip release\]" --invert-grep --pretty=format:"- %s (\`%h\`)" || true)
+            fi
+            if [ -n "${COMMITS}" ]; then
+              echo "${COMMITS}"
+            else
+              echo "- Maintenance update for Living Platform Plugin ${NEXT_VERSION}."
+            fi
+            echo ""
+            echo "### Assets"
+            echo "- **\`living_platform_plugin-${NEXT_VERSION}.zip\`**: Extract into the root of your Godot 4.7+ project so it lands in \`addons/living_platform_plugin/\` (also compatible with the built-in **LivingPluginUpdater**)."
+            echo "- **Source code (zip / tar.gz)**: Full \`lcp-editor\` Godot project."
+          } > release_notes.md
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+        run: |
+          TARGET_SHA=$(git rev-parse HEAD)
+          gh release create "${NEXT_VERSION}" "living_platform_plugin-${NEXT_VERSION}.zip" \
+            --target "${TARGET_SHA}" \
+            --title "Living Culture Platform ${NEXT_VERSION}" \
+            --notes-file release_notes.md \
+            --latest

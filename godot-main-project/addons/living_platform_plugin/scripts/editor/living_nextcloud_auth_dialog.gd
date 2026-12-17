@@ -19,15 +19,22 @@ static func prompt_password(
 	if base_ctrl == null:
 		return {"confirmed": false, "password": ""}
 
+	var ed_scale := editor_interface.get_editor_scale()
+	if ed_scale <= 0.0:
+		ed_scale = 1.0
+
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Nextcloud Password"
 	dialog.ok_button_text = "Save"
+	dialog.wrap_controls = true
 
 	var vbox := VBoxContainer.new()
+	vbox.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	vbox.add_theme_constant_override("separation", 8)
 
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size = Vector2(360.0 * ed_scale, 0.0)
 	if reason_text.strip_edges() != "":
 		desc.text = reason_text
 	elif env_id > 0:
@@ -41,6 +48,7 @@ static func prompt_password(
 	pwd_edit.placeholder_text = "Nextcloud share password..."
 	pwd_edit.text = settings.load_env_password(editor_interface, env_id)
 	pwd_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pwd_edit.custom_minimum_size = Vector2(360.0 * ed_scale, 0.0)
 	vbox.add_child(pwd_edit)
 
 	var show_chk := CheckBox.new()
@@ -89,7 +97,9 @@ static func prompt_password(
 		dialog.queue_free()
 	)
 
-	dialog.popup_centered(Vector2(440, 210))
+	dialog.reset_size()
+	dialog.popup_centered()
+	dialog.reset_size.call_deferred()
 	pwd_edit.grab_focus()
 	pwd_edit.select_all()
 
