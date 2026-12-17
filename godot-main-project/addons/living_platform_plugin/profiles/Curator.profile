@@ -156,9 +156,13 @@
 	"disabled_features": [
 		"script",
 		"asset_lib",
+		"scene_tree",
 		"node_dock",
+		"signals_dock",
+		"groups_dock",
 		"import_dock",
-		"history_dock"
+		"history_dock",
+		"game"
 	],
 	"disabled_properties": [],
 	"type": "feature_profile"

@@ -11,6 +11,7 @@ signal update_finished(ok: bool, message: String)
 
 const PLUGIN_CFG_PATH := "res://addons/living_platform_plugin/plugin.cfg"
 const PLUGIN_DEST_ROOT := "res://addons/living_platform_plugin"
+const BUNDLED_CA_PATH := "res://addons/living_platform_plugin/certs/cacert.pem"
 const TEMP_ZIP_PATH := "user://lcp_plugin_update.zip"
 
 var current_version: String = "0.0.0"
@@ -20,6 +21,8 @@ var latest_release_notes: String = ""
 var latest_download_url: String = ""
 var update_available: bool = false
 var is_busy: bool = false
+var _bundled_tls_options: TLSOptions
+var _bundled_tls_checked: bool = false
 
 
 func get_installed_version() -> String:
@@ -278,16 +281,50 @@ func _parse_semver(ver: String) -> Array[int]:
 	return out
 
 
+func _get_bundled_tls_options() -> TLSOptions:
+	if _bundled_tls_checked:
+		return _bundled_tls_options
+	_bundled_tls_checked = true
+	if not FileAccess.file_exists(BUNDLED_CA_PATH):
+		return null
+	var pem := FileAccess.get_file_as_string(BUNDLED_CA_PATH)
+	if pem.strip_edges() == "":
+		return null
+	var cert := X509Certificate.new()
+	if cert.load_from_string(pem) != OK:
+		return null
+	_bundled_tls_options = TLSOptions.client(cert)
+	return _bundled_tls_options
+
+
 func _http_get_bytes(host: Node, url: String, headers: PackedStringArray, timeout_sec: float) -> Dictionary:
+	var res := await _http_get_bytes_once(host, url, headers, timeout_sec, null)
+	if not res.get("ok", false) and int(res.get("result", -1)) == HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
+		var fallback_tls := _get_bundled_tls_options()
+		if fallback_tls != null:
+			res = await _http_get_bytes_once(host, url, headers, timeout_sec, fallback_tls)
+	return res
+
+
+func _http_get_bytes_once(
+	host: Node,
+	url: String,
+	headers: PackedStringArray,
+	timeout_sec: float,
+	tls_options: TLSOptions
+) -> Dictionary:
 	var req := HTTPRequest.new()
 	req.timeout = timeout_sec
 	req.max_redirects = 8
+	if tls_options != null:
+		req.set_tls_options(tls_options)
 	host.add_child(req)
 
-	var state := {"done": false, "ok": false, "code": 0, "body": PackedByteArray(), "error": ""}
+	var state := {"done": false, "ok": false, "code": 0, "result": -1, "body": PackedByteArray(), "error": ""}
 	req.request_completed.connect(func(result: int, response_code: int, _resp_headers: PackedStringArray, body: PackedByteArray):
 		state["done"] = true
 		state["code"] = response_code
+		state["result"] = result
 		if result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300:
 			state["ok"] = true
 			state["body"] = body
@@ -298,7 +335,7 @@ func _http_get_bytes(host: Node, url: String, headers: PackedStringArray, timeou
 	var err := req.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		req.queue_free()
-		return {"ok": false, "code": 0, "body": PackedByteArray(), "error": "Request error %d" % err}
+		return {"ok": false, "code": 0, "result": -1, "body": PackedByteArray(), "error": "Request error %d" % err}
 
 	while not state["done"]:
 		if not is_instance_valid(host) or not host.is_inside_tree():

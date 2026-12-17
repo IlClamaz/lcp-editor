@@ -112,19 +112,7 @@ func _enter_tree() -> void:
 	var show_dock := dock_available and _settings.load_show_curator_dock(ei)
 
 	_tools_menu = LivingToolsMenu.new()
-	_tools_menu.register(
-		self,
-		ei,
-		_settings,
-		_scene_setup,
-		_instantiator,
-		_remote,
-		_dl_progress,
-		_updater,
-		dock_available,
-		show_dock
-	)
-	_tools_menu.toggle_dock_requested.connect(_on_toggle_curator_dock)
+	_tools_menu.register(self, ei, _settings, _updater)
 
 	if show_dock:
 		_mount_curator_dock()
@@ -136,8 +124,6 @@ func _exit_tree() -> void:
 	_unmount_curator_dock()
 
 	if _tools_menu != null:
-		if _tools_menu.toggle_dock_requested.is_connected(_on_toggle_curator_dock):
-			_tools_menu.toggle_dock_requested.disconnect(_on_toggle_curator_dock)
 		_tools_menu.unregister()
 		_tools_menu = null
 
@@ -185,17 +171,6 @@ func _exit_tree() -> void:
 	remove_custom_type(LIVING_AREA_CLASS_NAME)
 	remove_custom_type(LIVING_ENVIRONMENT_CLASS_NAME)
 	remove_custom_type(LIVING_ITEM_CLASS_NAME)
-
-
-func _on_toggle_curator_dock(show: bool) -> void:
-	if _settings != null:
-		_settings.save_show_curator_dock(get_editor_interface(), show)
-	if show:
-		_mount_curator_dock()
-	else:
-		_unmount_curator_dock()
-	if _tools_menu != null:
-		_tools_menu.set_dock_checked(_curator_dock != null)
 
 
 func _mount_curator_dock() -> void:
