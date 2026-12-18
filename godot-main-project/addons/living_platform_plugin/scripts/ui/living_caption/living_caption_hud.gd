@@ -22,11 +22,15 @@ func _init(use_text_path: bool = true, stargate_hud_bg: bool = false) -> void:
 	# Use find_children to recursively collect all MeshInstance3D nodes and then set each surface's material to unshaded.
 	for node in bg.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		for i in range(mi.mesh.get_surface_count()):
 			var mat := mi.get_active_material(i)
 			if mat is BaseMaterial3D:
 				var mat_copy := mat.duplicate() as BaseMaterial3D
 				mat_copy.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				mat_copy.disable_receive_shadows = true
+				mat_copy.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 				mi.set_surface_override_material(i, mat_copy)
 
 	super(bg, use_text_path)

@@ -164,9 +164,9 @@ jobs:
             echo ""
             echo "### Changes"
             if [ -n "${PREV_TAG}" ]; then
-              COMMITS=$(git log "${PREV_TAG}..HEAD" --grep="\[skip release\]" --invert-grep --pretty=format:"- %s (\`%h\`)" || true)
+              COMMITS=$(git log "${PREV_TAG}..HEAD" --grep="\[skip release\]" --invert-grep --pretty=format:"#### %s (\`%h\`)%n%n%b%n" || true)
             else
-              COMMITS=$(git log -n 20 --grep="\[skip release\]" --invert-grep --pretty=format:"- %s (\`%h\`)" || true)
+              COMMITS=$(git log -n 20 --grep="\[skip release\]" --invert-grep --pretty=format:"#### %s (\`%h\`)%n%n%b%n" || true)
             fi
             if [ -n "${COMMITS}" ]; then
               echo "${COMMITS}"

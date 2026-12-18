@@ -62,6 +62,8 @@ func _init(background: Node3D, use_text_path: bool = true) -> void:
 	_font_material = StandardMaterial3D.new()
 	_font_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH
 	_font_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_font_material.disable_receive_shadows = true
+	_font_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 
 	_create_visualization()
 
@@ -173,6 +175,8 @@ func _create_visualization():
 	_font_mesh_instance = MeshInstance3D.new()
 	_font_mesh_instance.mesh = _font_text_mesh
 	_font_mesh_instance.material_override = _font_material
+	_font_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_font_mesh_instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(_font_mesh_instance)
 	
 	
@@ -257,7 +261,7 @@ func _apply_font_size_to_mesh() -> void:
 	var ratio: float = float(logical_size) / float(mesh_size)
 	_font_text_mesh.font_size = mesh_size
 	_font_text_mesh.pixel_size = DEFAULT_PIXEL_SIZE * ratio
-	_font_text_mesh.curve_step = DEFAULT_CURVE_STEP
+	_font_text_mesh.curve_step = clampf(DEFAULT_CURVE_STEP / ratio, DEFAULT_CURVE_STEP, 10.0)
 
 
 func set_font_size(value: int):

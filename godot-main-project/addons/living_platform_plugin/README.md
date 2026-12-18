@@ -6,7 +6,8 @@ This plugin is responsible for:
 - Synchronizing 3D scenes with an Omeka S semantic database.
 - Downloading, caching, and instantiating multimodal participatory assets (3D models, images, videos, 360° videos, spatial audio, animated characters, crowds, carousels, and templates).
 - Managing scene graph hierarchies (`LivingEnvironment` → `LivingArea` → `LivingObject` → concrete media).
-- Handling spatial navigation, visit points, and dual player locomotion (Desktop FPS vs OpenXR VR).
+- Providing the embedded **Curator Dock** (`scripts/curator_dock/`) and **Editor Tools** (`scripts/editor/`: Nextcloud auth dialog, GitHub plugin updater, Editor Feature Profiles, scene sanitizer).
+- Handling spatial navigation, visit points, and player locomotion (Desktop FPS, OpenXR VR, and Web/Mobile Orbit).
 - Providing 3D in-world captions (floating HUD and extended descriptions).
 - Managing Omeka-driven interactive events, session state tokens, and seamless cross-scene caching.
 
@@ -204,7 +205,7 @@ Common base class for 2D planar media visualizers (`LivingImageObject`, `LivingV
 
 ### 2. Videos: `LivingVideoObject` & `LivingVideo`
 - **`LivingVideoObject`**:
-  - `auto_pause_camera_distance: float` (default 10.0 m) - Pauses video when the player moves away.
+  - `trigger_area_distance: float` (default 10.0 m) - Extension of the front trigger area; shows playback controls on entry and pauses/hides controls on exit.
   - Inspector preview buttons: `Play Video`, `Toggle Pause`, `Stop Video`.
 - **`LivingVideo`** (`MeshInstance3D`):
   - Uses `SubViewport`, `VideoStreamPlayer`, and 3D playback controls (`living_video.tscn`).
@@ -219,7 +220,9 @@ Common base class for 2D planar media visualizers (`LivingImageObject`, `LivingV
 - **`Living3DModel`** (`Node3D`): Dynamically loads GLB models from resources or disk;
 
 ### 5. Animated 3D Characters: `Living3DModelAnimatedObject` & `Living3DModelAnimated`
-- **`Living3DModelAnimatedObject`**: `move_speed: float`, `moving: bool`, `random_poses_playing: bool`, `random_spawn: bool`, pose chain parameters.
+- **`Living3DModelAnimatedObject`**:
+  - Supports three `behavior_mode` modes: **Autonomous** (`moving`, `random_poses_playing`, `random_spawn`, `wander_radius`, `move_speed`), **Single Clip** (`single_clip_name`, `single_clip_loop`, `single_clip_motion_type`, `single_clip_approach`, `single_clip_anchor_name`), and **Choreography** (`loop_choreography`, `choreography_end_idle`, `LivingAnimationStep` sequences).
+  - Supports Anchor Markers (`LivingAnimationAnchor`), Patrol Paths (`LivingAnimationPath`), and in-editor animation/behavior preview (`preview_animation`, `preview_anchor_name`, `preview_time`).
 - **`Living3DModelAnimated`** (`CharacterBody3D`): Navigates scene waypoints, plays animations, and manages character state machines.
 
 ### 6. Spatial Audio: `LivingAudioObject` & `LivingAudio`
@@ -260,11 +263,35 @@ Desktop first-person walking controller:
 - Mouse look: Captured mouse mode with vertical pitch clamping (-85° to +85°).
 - Orientation alignment: `set_view_to_direction()` aligns body yaw and camera pitch toward targeted visit points.
 
+### `PlayerOrbit` (`Node3D`)
+Orbit camera controller for Web and mobile model-viewer experiences:
+- Controls: 1-finger / left-drag orbit, 2-finger pinch / mouse-wheel zoom, 2-finger / right-or-middle-drag pan.
+- Guided tour navigation: `N` / `P` keys or Web JS bridge (`visit_point_reached` signal) with smooth camera tween transitions.
+
 ### `VisitNavigator` (`Node`)
 Unified tour navigation component providing guided walkthroughs along `LivingEnvironment.visit_path`:
 - Desktop: `N` (Next item) / `P` (Previous item).
 - VR: Right controller `by_button` (Next) / `ax_button` (Previous).
 - Teleports the player rig to each item's `LivingVisitPoint`, aligns viewing direction, and records visits in `LivingSessionManager`.
+
+---
+
+## Curator Dock and Editor Tools
+
+The editor layer is built directly into `living_platform_plugin`:
+
+- **`scripts/curator_dock/`**:
+  - `CuratorDock` & `CuratorDockUIBuilder`: Dock shell (`DOCK_SLOT_RIGHT_UL`), status bar, GitHub update banner, collapsible `DATABASE` and `ENVIRONMENT` sections, and sticky `RESTORE SAVED COMPONENTS` / `SAVE...` footer.
+  - `CuratorDatabasePanel`: Omeka S URL, `Item-Set` filter, `Environment` and `Scenes` selectors, `DOWNLOAD` / `CREATE` workflow.
+  - `CuratorInventoryPanel`: Hierarchical tree of `LivingArea` and `LivingObject` nodes with thumbnails and visibility/lock status icons.
+  - `CuratorEventsPanel`: Read-only `Events` tab displaying `LivingEnvironment.omeka_events` with resolved item names.
+  - `CuratorMiseEnScenePanel` & `fields/`: Typed `State`, `Layout` (Position, Rotation, Scale, Visit Location, Visit Rotation), `Appearance`, and `Behavior` controls + `Preview Text` toggle.
+- **`scripts/editor/`**:
+  - `LivingToolsMenu`: Registers **Project → Tools → Living Culture Platform** (`Set Nextcloud Password...`, `Editor Feature Profile` for `Curator`/`Developer`/`Default`, and `Check / Pull Plugin Update (GitHub)...`).
+  - `LivingPluginUpdater`: Checks GitHub Releases (`IlClamaz/lcp-editor` by default) and installs plugin updates in-place using bundled TLS certificates (`certs/cacert.pem`).
+  - `LivingNextcloudAuthDialog` & `LivingEditorSettings`: Stores Omeka URL, GitHub repo, and Nextcloud passwords locally in Godot `EditorSettings` (never committed to `.tscn` or Git).
+  - `LivingSceneSanitizer`: Strips transient/sensitive metadata before uploading scenes to Nextcloud.
+  - `LivingEditorHooks`: Syncs 3D viewport selection with the Curator Dock and enforces uniform scaling on gizmo drags (except `LivingTargetObject`).
 
 ---
 
